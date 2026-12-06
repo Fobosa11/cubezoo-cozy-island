@@ -1,0 +1,87 @@
+[gd_scene load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://scripts/tile.gd" id="1_tile"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_base"]
+size = Vector3(0.68, 0.34, 0.68)
+subdivide_depth = 1
+subdivide_height = 1
+subdivide_width = 1
+
+[sub_resource type="StandardMaterial3D" id="Mat_dirt"]
+albedo_color = Color(0.537255, 0.360784, 0.227451, 1)
+roughness = 1.0
+
+[sub_resource type="BoxMesh" id="BoxMesh_grass"]
+size = Vector3(0.62, 0.12, 0.62)
+
+[sub_resource type="StandardMaterial3D" id="Mat_grass"]
+albedo_color = Color(0.52549, 0.839216, 0.556863, 1)
+roughness = 0.92
+emission_enabled = true
+emission = Color(0.741176, 1, 0.784314, 1)
+emission_energy_multiplier = 0.0
+
+[sub_resource type="BoxMesh" id="BoxMesh_glow"]
+size = Vector3(0.64, 0.012, 0.64)
+
+[sub_resource type="StandardMaterial3D" id="Mat_glow"]
+albedo_color = Color(1, 0.545098, 0.211765, 0.3)
+transparency = 1
+shading_mode = 0
+emission_enabled = true
+emission = Color(1, 0.521569, 0.168627, 1)
+emission_energy_multiplier = 0.8
+
+[sub_resource type="TorusMesh" id="Torus_highlight"]
+inner_radius = 0.255
+outer_radius = 0.33
+rings = 40
+ring_segments = 4
+
+[sub_resource type="StandardMaterial3D" id="Mat_merge_ring"]
+albedo_color = Color(1, 0.62, 0.22, 1)
+emission_enabled = true
+emission = Color(1, 0.55, 0.14, 1)
+emission_energy_multiplier = 1.2
+shading_mode = 0
+
+[sub_resource type="BoxShape3D" id="BoxShape_click"]
+size = Vector3(0.7, 0.72, 0.7)
+
+[node name="Tile" type="Node3D"]
+script = ExtResource("1_tile")
+
+[node name="Base" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.29, 0)
+mesh = SubResource("BoxMesh_base")
+material_override = SubResource("Mat_dirt")
+
+[node name="Grass" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.06, 0)
+mesh = SubResource("BoxMesh_grass")
+material_override = SubResource("Mat_grass")
+
+[node name="MergeGlow" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.006, 0)
+visible = false
+mesh = SubResource("BoxMesh_glow")
+material_override = SubResource("Mat_glow")
+cast_shadow = 0
+
+[node name="MergeRing" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.015, 0)
+scale = Vector3(1, 0.35, 1)
+visible = false
+mesh = SubResource("Torus_highlight")
+material_override = SubResource("Mat_merge_ring")
+cast_shadow = 0
+
+[node name="ClickArea" type="Area3D" parent="."]
+collision_layer = 1
+collision_mask = 0
+input_ray_pickable = true
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="ClickArea"]
+position = Vector3(0, -0.23, 0)
+shape = SubResource("BoxShape_click")

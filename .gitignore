@@ -1,0 +1,8 @@
+.godot/
+build/
+*.log
+*.zip
+.DS_Store
+island_preview.png
+island_map.png
+preview_test.png

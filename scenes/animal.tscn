@@ -1,0 +1,15 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/animal_unit.gd" id="1_animal"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_fallback"]
+size = Vector3(0.7, 0.7, 0.7)
+
+[node name="Animal" type="Node3D"]
+script = ExtResource("1_animal")
+
+[node name="ModelRoot" type="Node3D" parent="."]
+
+[node name="FallbackCube" type="MeshInstance3D" parent="ModelRoot"]
+position = Vector3(0, 0.35, 0)
+mesh = SubResource("BoxMesh_fallback")
