@@ -14,6 +14,9 @@ signal tile_unhovered(cell: Vector2i)
 @onready var merge_ring: MeshInstance3D = $MergeRing
 @onready var merge_glow: MeshInstance3D = $MergeGlow
 @onready var hover_glow: MeshInstance3D = $HoverGlow
+@onready var bonus_glow: MeshInstance3D = $BonusGlow
+@onready var bonus_petal: Sprite3D = $BonusPetal
+@onready var ice_rim: MeshInstance3D = $IceRim
 
 var cell: Vector2i = Vector2i.ZERO
 var occupied: bool = false
@@ -21,6 +24,8 @@ var input_enabled: bool = true
 
 var _hovered: bool = false
 var _merge_highlight: bool = false
+var _bonus_tween: Tween
+var modifier: int = 0
 
 
 func _ready() -> void:
@@ -56,6 +61,23 @@ func set_occupied(value: bool) -> void:
 func set_merge_highlight(enabled: bool) -> void:
 	_merge_highlight = enabled
 	_update_highlight()
+
+
+func set_modifier(value: int) -> void:
+	modifier = value
+	bonus_glow.visible = modifier == GridLogic.CellModifier.BONUS
+	ice_rim.visible = modifier == GridLogic.CellModifier.ICE
+	if _bonus_tween != null:
+		_bonus_tween.kill()
+		_bonus_tween = null
+	bonus_petal.visible = modifier == GridLogic.CellModifier.BONUS
+	if bonus_petal.visible:
+		bonus_petal.position.y = 0.24
+		_bonus_tween = create_tween().set_loops()
+		_bonus_tween.tween_property(bonus_petal, "position:y", 0.34, 0.9) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		_bonus_tween.tween_property(bonus_petal, "position:y", 0.24, 0.9) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 
 func set_input_enabled(enabled: bool) -> void:

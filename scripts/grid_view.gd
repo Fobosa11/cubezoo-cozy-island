@@ -19,6 +19,10 @@ var grid_size: int = 5
 var tiles: Dictionary = {}
 var animals: Dictionary = {}
 var input_enabled: bool = true
+var _frame: MultiMeshInstance3D
+var _frame_material: StandardMaterial3D
+var _shadows: Dictionary = {}
+var _shadow_material: StandardMaterial3D
 var _last_press_msec: int = -1000
 var _last_activation_msec: int = -1000
 var _pressed_cell: Vector2i = Vector2i(-1, -1)
@@ -38,8 +42,10 @@ func _ready() -> void:
 	_ghost_root = Node3D.new()
 	_ghost_root.name = "GhostPreview"
 	add_child(_ghost_root)
+	_init_visual_materials()
 	_idle_countdown = _rng.randf_range(2.5, 4.0)
 	_build_tiles()
+	_build_frame()
 
 
 func build_grid(new_size: int) -> void:
@@ -55,6 +61,7 @@ func build_grid(new_size: int) -> void:
 	tiles.clear()
 	grid_size = new_size
 	_build_tiles()
+	_build_frame()
 
 
 func apply_calibration(scale_value: float) -> void:
@@ -64,6 +71,122 @@ func apply_calibration(scale_value: float) -> void:
 func apply_tile_theme(top_color: Color, base_color: Color) -> void:
 	for tile: GridTile in tiles.values():
 		tile.apply_theme(top_color, base_color)
+	if _frame_material != null:
+		_frame_material.albedo_color = Color(
+			top_color.r * 0.45 + 0.55,
+			top_color.g * 0.45 + 0.55,
+			top_color.b * 0.45 + 0.55,
+			0.55
+		)
+
+
+func _init_visual_materials() -> void:
+	_frame_material = StandardMaterial3D.new()
+	_frame_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_frame_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_frame_material.albedo_color = Color(0.95, 0.98, 0.85, 0.72)
+	_frame_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var gradient := Gradient.new()
+	gradient.set_color(0, Color(0, 0, 0, 0.34))
+	gradient.set_color(1, Color(0, 0, 0, 0.0))
+	var shadow_texture := GradientTexture2D.new()
+	shadow_texture.gradient = gradient
+	shadow_texture.width = 64
+	shadow_texture.height = 64
+	shadow_texture.fill = GradientTexture2D.FILL_RADIAL
+	shadow_texture.fill_from = Vector2(0.5, 0.5)
+	shadow_texture.fill_to = Vector2(1.0, 0.5)
+	_shadow_material = StandardMaterial3D.new()
+	_shadow_material.albedo_texture = shadow_texture
+	_shadow_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_shadow_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_shadow_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_shadow_material.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+
+
+func _build_frame() -> void:
+	if _frame != null:
+		_frame.queue_free()
+	_frame = MultiMeshInstance3D.new()
+	_frame.name = "CubeLattice"
+	_frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_frame.material_override = _frame_material
+
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE
+	var lattice := MultiMesh.new()
+	lattice.transform_format = MultiMesh.TRANSFORM_3D
+	lattice.mesh = box
+	lattice.instance_count = grid_size * grid_size * 8
+	var index: int = 0
+	var half: float = 0.32
+	var height: float = 0.18
+	var thickness: float = 0.014
+	for y: int in grid_size:
+		for x: int in grid_size:
+			var center := cell_to_world(Vector2i(x, y))
+			center.y = TILE_TOP_Y
+			var top_edges: Array[Transform3D] = [
+				Transform3D(Basis().scaled(Vector3(thickness, thickness, half * 2.0)), center + Vector3(0, 0, -half)),
+				Transform3D(Basis().scaled(Vector3(thickness, thickness, half * 2.0)), center + Vector3(0, 0, half)),
+				Transform3D(Basis().scaled(Vector3(half * 2.0, thickness, thickness)), center + Vector3(-half, 0, 0)),
+				Transform3D(Basis().scaled(Vector3(half * 2.0, thickness, thickness)), center + Vector3(half, 0, 0)),
+				Transform3D(Basis().scaled(Vector3(thickness, height, thickness)), center + Vector3(-half, -height * 0.5, -half)),
+				Transform3D(Basis().scaled(Vector3(thickness, height, thickness)), center + Vector3(half, -height * 0.5, -half)),
+				Transform3D(Basis().scaled(Vector3(thickness, height, thickness)), center + Vector3(-half, -height * 0.5, half)),
+				Transform3D(Basis().scaled(Vector3(thickness, height, thickness)), center + Vector3(half, -height * 0.5, half)),
+			]
+			for edge: Transform3D in top_edges:
+				lattice.set_instance_transform(index, edge)
+				index += 1
+	_frame.multimesh = lattice
+	add_child(_frame)
+
+
+func set_cell_modifier(cell: Vector2i, modifier: int) -> void:
+	var tile: GridTile = tiles.get(cell) as GridTile
+	if tile != null:
+		tile.set_modifier(modifier)
+
+
+func refresh_modifiers(modifiers: Dictionary) -> void:
+	for cell: Vector2i in tiles.keys():
+		set_cell_modifier(cell, int(modifiers.get(cell, GridLogic.CellModifier.NONE)))
+
+
+func clear_modifiers() -> void:
+	for tile: GridTile in tiles.values():
+		tile.set_modifier(GridLogic.CellModifier.NONE)
+
+
+func animate_shift(moved: Array) -> void:
+	## Slide animals one cell while keeping the logic already updated.
+	for value: Variant in moved:
+		var move: Dictionary = value as Dictionary
+		var from: Vector2i = move["from"]
+		var to: Vector2i = move["to"]
+		var unit: AnimalUnit = get_animal(from)
+		if unit == null:
+			continue
+		animals.erase(from)
+		animals[to] = unit
+		_set_tile_occupied(from, false)
+		_set_tile_occupied(to, true)
+		var shadow: MeshInstance3D = _shadows.get(from) as MeshInstance3D
+		if shadow != null:
+			_shadows.erase(from)
+			_shadows[to] = shadow
+			var shadow_target: Vector3 = cell_to_world(to)
+			shadow_target.y = TILE_TOP_Y + 0.006
+			var shadow_tween: Tween = create_tween()
+			shadow_tween.tween_property(shadow, "position", shadow_target, 0.18) \
+				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		var tween: Tween = create_tween()
+		tween.tween_property(unit, "position", cell_to_world(to), 0.18) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if not moved.is_empty():
+		await get_tree().create_timer(0.18).timeout
 
 
 func _process(delta: float) -> void:
@@ -242,6 +365,7 @@ func spawn_animal(cell: Vector2i, tier: int, animate_drop: bool = false) -> Anim
 	unit.setup(tier, model_path, fallback_color)
 	animals[cell] = unit
 	_set_tile_occupied(cell, true)
+	_spawn_shadow(cell)
 	if animate_drop:
 		await unit.animate_drop()
 	else:
@@ -279,6 +403,7 @@ func play_merge_event(event: Dictionary) -> void:
 			continue
 		animals.erase(cell)
 		_set_tile_occupied(cell, false)
+		_remove_shadow(cell)
 		unit.queue_free()
 
 	var spawned_tier: int = int(event.get("spawned_tier", 0))
@@ -301,6 +426,7 @@ func clear_board() -> void:
 		if is_instance_valid(unit):
 			unit.queue_free()
 	animals.clear()
+	clear_shadows()
 	for tile: GridTile in tiles.values():
 		tile.set_occupied(false)
 
@@ -311,6 +437,7 @@ func animate_soft_reset() -> void:
 		if is_instance_valid(unit):
 			units.append(unit)
 	animals.clear()
+	clear_shadows()
 	for tile: GridTile in tiles.values():
 		tile.set_occupied(false)
 	var index: int = 0
@@ -327,3 +454,33 @@ func _set_tile_occupied(cell: Vector2i, occupied: bool) -> void:
 	var tile: GridTile = tiles.get(cell) as GridTile
 	if tile != null:
 		tile.set_occupied(occupied)
+
+
+func _spawn_shadow(cell: Vector2i) -> void:
+	if _shadows.has(cell):
+		return
+	var shadow := MeshInstance3D.new()
+	shadow.name = "Shadow_%d_%d" % [cell.x, cell.y]
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(0.56, 0.56)
+	shadow.mesh = plane
+	shadow.material_override = _shadow_material
+	shadow.position = cell_to_world(cell)
+	shadow.position.y = TILE_TOP_Y + 0.006
+	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(shadow)
+	_shadows[cell] = shadow
+
+
+func _remove_shadow(cell: Vector2i) -> void:
+	var shadow: MeshInstance3D = _shadows.get(cell) as MeshInstance3D
+	if shadow != null:
+		_shadows.erase(cell)
+		shadow.queue_free()
+
+
+func clear_shadows() -> void:
+	for shadow: MeshInstance3D in _shadows.values():
+		if is_instance_valid(shadow):
+			shadow.queue_free()
+	_shadows.clear()

@@ -38,6 +38,10 @@ static func create_default() -> LevelsConfig:
 	config.levels[5].grid_offset = Vector2(4, 20)
 	config.levels[6].grid_offset = Vector2(6, 18)
 	config.levels[7].grid_offset = Vector2(2, 18)
+	# Stage 7 calibration: grow the projected diamond by ~18% so it touches
+	# the painted podium's inner border for every N.
+	for entry: LevelConfig in config.levels:
+		entry.grid_scale *= 1.18
 	return config
 
 

@@ -15,6 +15,8 @@ signal soft_reset_started(animal_count: int, bonus: int)
 signal soft_reset_finished
 signal undo_state_changed(available: bool)
 signal hold_changed(held_tier: int, can_use: bool)
+signal boost_changed(charge: int, can_shift: bool, can_buy: bool)
+signal bonus_triggered(points: int)
 
 enum State {
 	WAITING_INPUT,
@@ -47,6 +49,9 @@ var previous_current_tier: int = 0
 var previous_next_tier: int = 0
 var previous_hold_tier: int = 0
 var previous_hold_used: bool = false
+var previous_cell_modifiers: Dictionary = {}
+var previous_boost_charge: int = 0
+var previous_turn_count: int = 0
 
 var _hovered_cell: Vector2i = Vector2i(-1, -1)
 var _has_hover: bool = false
@@ -79,6 +84,8 @@ func _start_new_game() -> void:
 	current_level = 1
 	total_score = 0
 	logic = GridLogic.new(tier_table, levels.get_level(1).grid_size)
+	logic.boost_charge = 0
+	logic.turn_count = 0
 	current_level_config = levels.get_level(1)
 	hold_tier = 0
 	hold_used = false
@@ -88,9 +95,11 @@ func _start_new_game() -> void:
 	current_tier = _roll_tier()
 	next_tier = _roll_tier()
 	grid_view.clear_board()
+	grid_view.clear_modifiers()
 	_apply_level(current_level_config, false)
 	_emit_all(0)
 	_set_state(State.WAITING_INPUT)
+	_emit_boost()
 	_emit_progress()
 	_save_game()
 
@@ -138,6 +147,62 @@ func request_next_level() -> void:
 	if not can_advance_level():
 		return
 	_advance_level()
+
+
+func request_shift(direction: Vector2i) -> void:
+	if state != State.WAITING_INPUT or input_locked or logic == null:
+		return
+	if logic.boost_charge < GridLogic.SHIFT_COST:
+		return
+	clear_preview()
+	var before_grid: Dictionary = logic.grid.duplicate(true)
+	var before_modifiers: Dictionary = logic.cell_modifiers.duplicate(true)
+	var before_boost: int = logic.boost_charge
+	var before_turn: int = logic.turn_count
+	var before_score: int = logic.score
+	var result: Dictionary = logic.shift_grid(direction)
+	if int(result.get("moved_count", 0)) == 0:
+		return
+
+	previous_grid_state = before_grid
+	previous_grid_size = logic.size
+	previous_cell_modifiers = before_modifiers
+	previous_boost_charge = before_boost
+	previous_turn_count = before_turn
+	previous_score = before_score
+	previous_total_score = total_score
+	previous_current_tier = current_tier
+	previous_next_tier = next_tier
+	previous_hold_tier = hold_tier
+	previous_hold_used = hold_used
+	undo_available = true
+
+	_set_state(State.RESOLVING)
+	undo_state_changed.emit(false)
+	hold_changed.emit(hold_tier, false)
+	_audio_call("play_wind")
+	_audio_call("vibrate_shift")
+	await grid_view.animate_shift(result["moved"] as Array)
+	await _play_merge_events(result["events"] as Array)
+	grid_view.refresh_modifiers(logic.cell_modifiers)
+	_set_state(State.WAITING_INPUT)
+	undo_state_changed.emit(true)
+	_emit_boost()
+	_emit_progress()
+	_save_game()
+
+
+func request_charge_booster() -> void:
+	if state != State.WAITING_INPUT or input_locked or logic == null:
+		return
+	if logic.boost_charge >= 100 or total_score < 500:
+		return
+	total_score -= 500
+	logic.boost_charge = 100
+	score_changed.emit(total_score, -500)
+	_play_merge(0)
+	_emit_boost()
+	_save_game()
 
 
 func request_reset_progress() -> void:
@@ -227,21 +292,11 @@ func _place_and_resolve(cell: Vector2i) -> void:
 
 	_play_pop()
 	await grid_view.spawn_animal(cell, placed_tier, true)
+	_audio_call("vibrate_land")
+	logic.turn_count += 1
 
 	var events: Array[Dictionary] = logic.resolve_merges(cell)
-	for event: Dictionary in events:
-		var cascade_index: int = int(event["cascade_index"])
-		var points: int = int(event["points"]) + int(event["clear_bonus"])
-		total_score += points
-		if cascade_index > 0:
-			combo_announced.emit(cascade_index, float(event["combo_multiplier"]),
-				points, int(event["group_size"]))
-		_play_merge(cascade_index)
-		await grid_view.play_merge_event(event)
-		score_changed.emit(total_score, points)
-		_emit_progress()
-		if cascade_index > 0:
-			await get_tree().create_timer(0.06).timeout
+	await _play_merge_events(events)
 
 	if events.is_empty():
 		score_changed.emit(total_score, 0)
@@ -256,11 +311,81 @@ func _place_and_resolve(cell: Vector2i) -> void:
 		await _soft_reset()
 		return
 
+	_maybe_spawn_bonus()
 	hold_changed.emit(hold_tier, true)
 	undo_state_changed.emit(undo_available)
 	_set_state(State.WAITING_INPUT)
+	_emit_boost()
 	_emit_progress()
 	_save_game()
+
+
+func _play_merge_events(events: Array) -> void:
+	for value: Variant in events:
+		var event: Dictionary = value as Dictionary
+		var cascade_index: int = int(event["cascade_index"])
+		var points: int = int(event["points"]) + int(event["clear_bonus"])
+		var tier: int = int(event["tier"])
+		var bonus_hit: bool = bool(event.get("bonus_hit", false))
+		total_score += points
+		if cascade_index > 0:
+			combo_announced.emit(cascade_index, float(event["combo_multiplier"]),
+				points, int(event["group_size"]))
+		if bonus_hit:
+			bonus_triggered.emit(points)
+			_audio_call("play_bonus")
+		_play_merge(cascade_index)
+		if cascade_index > 0 or tier >= 6 or bonus_hit:
+			_audio_call("vibrate_combo")
+		else:
+			_audio_call("vibrate_merge")
+		await grid_view.play_merge_event(event)
+		var melted: Array = event.get("melted_cells", []) as Array
+		if not melted.is_empty():
+			_audio_call("play_ice")
+		grid_view.refresh_modifiers(logic.cell_modifiers)
+		score_changed.emit(total_score, points)
+		_emit_progress()
+		_emit_boost()
+		if cascade_index > 0:
+			await get_tree().create_timer(0.06).timeout
+
+
+func _maybe_spawn_bonus() -> void:
+	if logic == null or logic.turn_count % 5 != 0:
+		return
+	var cell: Vector2i = logic.try_spawn_bonus(rng)
+	if cell.x >= 0:
+		grid_view.set_cell_modifier(cell, GridLogic.CellModifier.BONUS)
+		_audio_call("play_bonus")
+
+
+func _seed_winter_ice() -> void:
+	if logic == null or current_level_config == null:
+		return
+	if current_level_config.season != "ЗИМА":
+		return
+	var count: int = rng.randi_range(2, 3)
+	var cells: Array[Vector2i] = logic.seed_ice(rng, count)
+	for cell: Vector2i in cells:
+		grid_view.set_cell_modifier(cell, GridLogic.CellModifier.ICE)
+
+
+func _emit_boost() -> void:
+	var charge: int = logic.boost_charge if logic != null else 0
+	var can_shift: bool = state == State.WAITING_INPUT and not input_locked and charge >= GridLogic.SHIFT_COST
+	var can_buy: bool = state == State.WAITING_INPUT and not input_locked and charge < 100 and total_score >= 500
+	boost_changed.emit(charge, can_shift, can_buy)
+
+
+func _audio_call(method: String, argument: Variant = null) -> void:
+	var manager: Node = get_node_or_null("/root/AudioManager")
+	if manager == null or not manager.has_method(method):
+		return
+	if argument == null:
+		manager.call(method)
+	else:
+		manager.call(method, argument)
 
 
 func _undo_last_turn() -> void:
@@ -269,6 +394,9 @@ func _undo_last_turn() -> void:
 	_set_state(State.RESOLVING)
 	logic.init_grid(previous_grid_size)
 	logic.grid = previous_grid_state.duplicate(true)
+	logic.cell_modifiers = previous_cell_modifiers.duplicate(true)
+	logic.boost_charge = previous_boost_charge
+	logic.turn_count = previous_turn_count
 	logic.score = previous_score
 	total_score = previous_total_score
 	current_tier = previous_current_tier
@@ -284,6 +412,8 @@ func _undo_last_turn() -> void:
 	hold_changed.emit(hold_tier, not hold_used)
 	undo_state_changed.emit(false)
 	grid_view.rebuild_from_grid(logic.grid)
+	grid_view.refresh_modifiers(logic.cell_modifiers)
+	_emit_boost()
 	_set_state(State.WAITING_INPUT)
 	_emit_progress()
 	_save_game()
@@ -313,12 +443,17 @@ func _soft_reset() -> void:
 	var kept_score: int = logic.score
 	logic.reset()
 	logic.score = kept_score
+	grid_view.clear_modifiers()
+	_seed_winter_ice()
+	_maybe_spawn_bonus()
+	_emit_boost()
 	current_tier = _roll_tier()
 	next_tier = _roll_tier()
 	queue_changed.emit(current_tier, next_tier)
 	hold_changed.emit(hold_tier, true)
 	_set_state(State.WAITING_INPUT)
 	_emit_progress()
+	_emit_boost()
 	soft_reset_finished.emit()
 	_save_game()
 
@@ -341,17 +476,20 @@ func _advance_level() -> void:
 
 	current_level = next_level
 	current_level_config = levels.get_level(current_level)
+	grid_view.clear_modifiers()
 	logic.init_grid(current_level_config.grid_size)
 	hold_used = false
 	current_tier = _roll_tier()
 	next_tier = _roll_tier()
 	_apply_level(current_level_config, true)
+	_seed_winter_ice()
 	score_changed.emit(total_score, bonus)
 	_emit_progress()
 	queue_changed.emit(current_tier, next_tier)
 	hold_changed.emit(hold_tier, true)
 	_set_state(State.WAITING_INPUT)
 	_emit_progress()
+	_emit_boost()
 	soft_reset_finished.emit()
 	_save_game()
 
@@ -372,6 +510,7 @@ func _emit_all(delta: int) -> void:
 	queue_changed.emit(current_tier, next_tier)
 	hold_changed.emit(hold_tier, not hold_used)
 	undo_state_changed.emit(undo_available)
+	_emit_boost()
 
 
 func _emit_progress() -> void:
@@ -400,6 +539,8 @@ func _load_saved_game() -> bool:
 	if not logic.from_cells_array(saved_cells, saved_size):
 		return false
 	logic.score = int(data.get("level_score", 0))
+	logic.boost_charge = clampi(int(data.get("boost_charge", 0)), 0, 100)
+	logic.turn_count = int(data.get("turn_count", 0))
 	total_score = int(data.get("total_score", 0))
 	current_level = saved_level
 	current_level_config = level
@@ -407,13 +548,17 @@ func _load_saved_game() -> bool:
 	next_tier = int(data.get("next_tier", 1))
 	hold_tier = int(data.get("hold_tier", 0))
 	hold_used = not bool(data.get("can_hold", true))
+	if data.has("cell_modifiers"):
+		logic.from_modifiers_array(data.get("cell_modifiers", []) as Array, saved_size)
 	_restore_undo(data.get("undo_snapshot", {}))
 	grid_view.clear_board()
 	_apply_level(level, false)
 	grid_view.rebuild_from_grid(logic.grid)
+	grid_view.refresh_modifiers(logic.cell_modifiers)
 	_emit_all(0)
 	_set_state(State.WAITING_INPUT)
 	_emit_progress()
+	_emit_boost()
 	return true
 
 
@@ -432,6 +577,16 @@ func _restore_undo(value: Variant) -> void:
 		return
 	previous_grid_size = undo_size
 	previous_grid_state = _cells_to_dict(cells, undo_size)
+	if snapshot.has("cell_modifiers"):
+		var modifiers: Array = snapshot.get("cell_modifiers", []) as Array
+		if _valid_undo_modifiers(modifiers, undo_size):
+			previous_cell_modifiers = _modifiers_to_dict(modifiers, undo_size)
+		else:
+			previous_cell_modifiers.clear()
+	else:
+		previous_cell_modifiers.clear()
+	previous_boost_charge = clampi(int(snapshot.get("boost_charge", 0)), 0, 100)
+	previous_turn_count = int(snapshot.get("turn_count", 0))
 	previous_score = int(snapshot.get("level_score", 0))
 	previous_total_score = int(snapshot.get("total_score", 0))
 	previous_current_tier = int(snapshot.get("current_tier", current_tier))
@@ -453,7 +608,9 @@ func _save_game() -> void:
 			_cells_from_dict(previous_grid_state, previous_grid_size),
 			previous_grid_size, previous_score, previous_total_score,
 			previous_current_tier, previous_next_tier, previous_hold_tier,
-			not previous_hold_used) as Dictionary
+			not previous_hold_used,
+			_modifiers_from_dict(previous_cell_modifiers, previous_grid_size),
+			previous_boost_charge, previous_turn_count) as Dictionary
 	var data: Dictionary = {
 		"version": 1,
 		"current_level": current_level,
@@ -461,6 +618,9 @@ func _save_game() -> void:
 		"total_score": total_score,
 		"grid_size": logic.size,
 		"grid_cells": logic.to_cells_array(),
+		"cell_modifiers": logic.to_modifiers_array(),
+		"boost_charge": logic.boost_charge,
+		"turn_count": logic.turn_count,
 		"current_tier": current_tier,
 		"next_tier": next_tier,
 		"hold_tier": hold_tier,
@@ -473,6 +633,9 @@ func _save_game() -> void:
 func _store_undo_snapshot() -> void:
 	previous_grid_state = logic.grid.duplicate(true)
 	previous_grid_size = logic.size
+	previous_cell_modifiers = logic.cell_modifiers.duplicate(true)
+	previous_boost_charge = logic.boost_charge
+	previous_turn_count = logic.turn_count
 	previous_score = logic.score
 	previous_total_score = total_score
 	previous_current_tier = current_tier
@@ -483,7 +646,10 @@ func _store_undo_snapshot() -> void:
 
 func _clear_undo() -> void:
 	previous_grid_state.clear()
+	previous_cell_modifiers.clear()
 	previous_grid_size = 5
+	previous_boost_charge = 0
+	previous_turn_count = 0
 	previous_score = 0
 	previous_total_score = 0
 	previous_current_tier = 0
@@ -507,6 +673,43 @@ func _valid_undo_cells(cells: Array, grid_size: int) -> bool:
 			if tier < 0 or tier > 10:
 				return false
 	return true
+
+
+func _valid_undo_modifiers(rows: Array, grid_size: int) -> bool:
+	if rows.size() != grid_size:
+		return false
+	for row_value: Variant in rows:
+		if not row_value is Array:
+			return false
+		var row: Array = row_value as Array
+		if row.size() != grid_size:
+			return false
+		for value: Variant in row:
+			var modifier: int = int(value)
+			if modifier < 0 or modifier > 2:
+				return false
+	return true
+
+
+func _modifiers_to_dict(rows: Array, grid_size: int) -> Dictionary:
+	var parsed: Dictionary = {}
+	for y: int in grid_size:
+		var row: Array = rows[y] as Array
+		for x: int in grid_size:
+			var value: int = int(row[x])
+			if value != 0:
+				parsed[Vector2i(x, y)] = value
+	return parsed
+
+
+func _modifiers_from_dict(modifiers: Dictionary, grid_size: int) -> Array:
+	var rows: Array = []
+	for y: int in grid_size:
+		var row: Array = []
+		for x: int in grid_size:
+			row.append(int(modifiers.get(Vector2i(x, y), 0)))
+		rows.append(row)
+	return rows
 
 
 func _cells_to_dict(cells: Array, grid_size: int) -> Dictionary:
@@ -541,6 +744,7 @@ func _set_state(new_state: int) -> void:
 		return
 	state = new_state
 	state_changed.emit(state)
+	_emit_boost()
 
 
 func _create_audio_players() -> void:
@@ -560,18 +764,12 @@ func _make_player(player_name: String, path: String, volume: float) -> AudioStre
 
 
 func _play_pop() -> void:
-	if _pop_player != null and _pop_player.stream != null:
-		_pop_player.pitch_scale = rng.randf_range(0.94, 1.06)
-		_pop_player.play()
+	_audio_call("play_pop")
 
 
 func _play_merge(cascade_index: int) -> void:
-	if _merge_player != null and _merge_player.stream != null:
-		_merge_player.pitch_scale = 1.0 + 0.08 * float(cascade_index)
-		_merge_player.play()
+	_audio_call("play_merge", cascade_index)
 
 
 func _play_reset() -> void:
-	if _reset_player != null and _reset_player.stream != null:
-		_reset_player.pitch_scale = 0.9
-		_reset_player.play()
+	_audio_call("play_reset")

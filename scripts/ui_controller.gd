@@ -7,6 +7,9 @@ signal undo_requested
 signal hold_requested
 signal next_level_requested
 signal reset_progress_requested
+signal wind_requested(direction: Vector2i)
+signal charge_booster_requested
+signal sound_toggle_requested
 
 const ANIMAL_SCENE: PackedScene = preload("res://scenes/animal.tscn")
 
@@ -62,6 +65,15 @@ var _state: int = 0
 var _input_locked: bool = false
 
 var _hold_button: Button
+var _boost_bar: ProgressBar
+var _boost_text: Label
+var _wind_buttons: Array[Button] = []
+var _charge_button: Button
+var _boost_charge: int = 0
+var _boost_can_shift: bool = false
+var _boost_can_buy: bool = false
+var _sound_button: Button
+var _muted: bool = false
 var _hold_name: Label
 var _hold_status: Label
 var _hold_tier: int = 0
@@ -167,6 +179,7 @@ func set_state(new_state: int) -> void:
 			_current_card.modulate = Color(1, 1, 1, 0.55)
 	_update_undo_button()
 	_update_hold_button()
+	_update_boost_ui()
 
 
 func set_undo_available(available: bool) -> void:
@@ -180,6 +193,21 @@ func set_hold(held_tier: int, can_use: bool) -> void:
 	_render_preview(_hold_viewport, held_tier)
 	_hold_name.text = _russian_name(held_tier) if held_tier > 0 else "ПУСТО"
 	_update_hold_button()
+
+
+func set_boost(charge: int, can_shift: bool, can_buy: bool) -> void:
+	_boost_charge = charge
+	_boost_can_shift = can_shift
+	_boost_can_buy = can_buy
+	_update_boost_ui()
+
+
+func set_sound_muted(muted: bool) -> void:
+	_muted = muted
+	if _sound_button != null:
+		_sound_button.text = "×" if muted else "♪"
+		_sound_button.tooltip_text = "Включить звук" if muted else "Выключить звук"
+		_sound_button.add_theme_color_override("font_color", CORAL if muted else INK)
 
 
 func show_combo(cascade_index: int, multiplier: float, points: int, _group_size: int) -> void:
@@ -202,6 +230,26 @@ func show_combo(cascade_index: int, multiplier: float, points: int, _group_size:
 	_combo_tween.tween_property(_combo_label, "modulate:a", 0.0, 0.25)
 	_combo_tween.tween_callback(func() -> void: _combo_label.visible = false)
 	_play_effect("02-plasma" if cascade_index >= 2 else "05-fire")
+
+
+func show_bonus(points: int) -> void:
+	if _combo_tween != null:
+		_combo_tween.kill()
+	_combo_label.text = "БОНУС ×2\n+%s" % _format_number(points)
+	_combo_label.modulate = Color(1, 1, 1, 0)
+	_combo_label.visible = true
+	_combo_label.pivot_offset = _combo_label.size * 0.5
+	_combo_label.scale = Vector2(0.72, 0.72)
+	_combo_tween = create_tween()
+	_combo_tween.set_parallel(true)
+	_combo_tween.tween_property(_combo_label, "modulate:a", 1.0, 0.10)
+	_combo_tween.tween_property(_combo_label, "scale", Vector2.ONE, 0.22) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_combo_tween.set_parallel(false)
+	_combo_tween.tween_interval(0.60)
+	_combo_tween.tween_property(_combo_label, "modulate:a", 0.0, 0.25)
+	_combo_tween.tween_callback(func() -> void: _combo_label.visible = false)
+	_play_effect("01-soap")
 
 
 func show_soft_reset(animal_count: int, bonus: int) -> void:
@@ -332,6 +380,7 @@ func _build_ui() -> void:
 	_hint_label.add_theme_constant_override("outline_size", 0)
 	hint_panel.add_child(_hint_label)
 
+	_build_wind_panel()
 	_build_dock()
 	_build_undo()
 
@@ -444,19 +493,38 @@ func _build_header() -> Control:
 	_score_delta_label.modulate = Color(1, 1, 1, 0)
 	score_box.add_child(_score_delta_label)
 
+	var utility_row := HBoxContainer.new()
+	utility_row.add_theme_constant_override("separation", 4)
+	utility_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	right_column.add_child(utility_row)
+
 	_reset_button = Button.new()
-	_reset_button.text = "↺  СБРОС"
-	_reset_button.custom_minimum_size = Vector2(96, 26)
-	_reset_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_reset_button.text = "↺"
+	_reset_button.tooltip_text = "Сбросить прогресс"
+	_reset_button.custom_minimum_size = Vector2(42, 26)
 	_reset_button.focus_mode = Control.FOCUS_NONE
-	_reset_button.add_theme_font_size_override("font_size", 11)
+	_reset_button.add_theme_font_size_override("font_size", 15)
 	_reset_button.add_theme_color_override("font_color", INK_SOFT)
 	_reset_button.add_theme_color_override("font_hover_color", INK)
 	_reset_button.add_theme_stylebox_override("normal", _compact_button_style(Color(1, 0.97, 0.9, 0.72), Color(0.16, 0.38, 0.31, 0.18)))
 	_reset_button.add_theme_stylebox_override("hover", _compact_button_style(CREAM, GREEN))
 	_reset_button.add_theme_stylebox_override("pressed", _compact_button_style(GOLD, GREEN_DARK))
 	_reset_button.pressed.connect(_open_reset_confirmation)
-	right_column.add_child(_reset_button)
+	utility_row.add_child(_reset_button)
+
+	_sound_button = Button.new()
+	_sound_button.text = "♪"
+	_sound_button.tooltip_text = "Выключить звук"
+	_sound_button.custom_minimum_size = Vector2(42, 26)
+	_sound_button.focus_mode = Control.FOCUS_NONE
+	_sound_button.add_theme_font_size_override("font_size", 16)
+	_sound_button.add_theme_color_override("font_color", INK)
+	_sound_button.add_theme_color_override("font_hover_color", INK)
+	_sound_button.add_theme_stylebox_override("normal", _compact_button_style(Color(1, 0.97, 0.9, 0.72), Color(0.16, 0.38, 0.31, 0.18)))
+	_sound_button.add_theme_stylebox_override("hover", _compact_button_style(CREAM, GREEN))
+	_sound_button.add_theme_stylebox_override("pressed", _compact_button_style(GOLD, GREEN_DARK))
+	_sound_button.pressed.connect(func() -> void: sound_toggle_requested.emit())
+	utility_row.add_child(_sound_button)
 
 	_reset_dialog = ConfirmationDialog.new()
 	_reset_dialog.title = "Сбросить прогресс?"
@@ -481,6 +549,72 @@ func _progress_style(color: Color) -> StyleBoxFlat:
 	style.corner_radius_bottom_left = 7
 	style.corner_radius_bottom_right = 7
 	return style
+
+
+func _build_wind_panel() -> void:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _wind_style())
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_vbox.add_child(panel)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	panel.add_child(row)
+
+	var title := _make_label("ВЕТЕР", 13, INK, true)
+	row.add_child(title)
+
+	_boost_bar = ProgressBar.new()
+	_boost_bar.custom_minimum_size = Vector2(90, 12)
+	_boost_bar.show_percentage = false
+	_boost_bar.max_value = 100.0
+	_boost_bar.value = 0.0
+	_boost_bar.add_theme_stylebox_override("background", _progress_style(Color(0.16, 0.23, 0.20, 0.42)))
+	_boost_bar.add_theme_stylebox_override("fill", _progress_style(Color("#62d5c0")))
+	row.add_child(_boost_bar)
+
+	_boost_text = _make_label("0%", 11, INK_SOFT, true)
+	_boost_text.custom_minimum_size = Vector2(34, 0)
+	row.add_child(_boost_text)
+
+	var directions: Array = [
+		{"label": "↖", "dir": Vector2i.LEFT},
+		{"label": "↗", "dir": Vector2i.UP},
+		{"label": "↙", "dir": Vector2i.DOWN},
+		{"label": "↘", "dir": Vector2i.RIGHT},
+	]
+	for def: Dictionary in directions:
+		var button := Button.new()
+		button.text = String(def["label"])
+		button.custom_minimum_size = Vector2(27, 24)
+		button.focus_mode = Control.FOCUS_NONE
+		button.add_theme_font_size_override("font_size", 14)
+		button.add_theme_color_override("font_color", CREAM)
+		button.add_theme_color_override("font_hover_color", CREAM)
+		button.add_theme_color_override("font_disabled_color", Color(0.35, 0.42, 0.38, 0.5))
+		button.add_theme_stylebox_override("normal", _compact_button_style(GREEN, GREEN_DARK))
+		button.add_theme_stylebox_override("hover", _compact_button_style(GREEN.lightened(0.08), GREEN_DARK))
+		button.add_theme_stylebox_override("pressed", _compact_button_style(GREEN_DARK, GREEN_DARK))
+		button.add_theme_stylebox_override("disabled", _compact_button_style(Color(0.86, 0.84, 0.76, 0.55), Color(0.16, 0.38, 0.31, 0.1)))
+		var direction: Vector2i = def["dir"] as Vector2i
+		button.pressed.connect(func() -> void: wind_requested.emit(direction))
+		row.add_child(button)
+		_wind_buttons.append(button)
+
+	_charge_button = Button.new()
+	_charge_button.text = "ЗАРЯД 500"
+	_charge_button.custom_minimum_size = Vector2(84, 24)
+	_charge_button.focus_mode = Control.FOCUS_NONE
+	_charge_button.add_theme_font_size_override("font_size", 10)
+	_charge_button.add_theme_color_override("font_color", CREAM)
+	_charge_button.add_theme_color_override("font_disabled_color", Color(0.35, 0.42, 0.38, 0.48))
+	_charge_button.add_theme_stylebox_override("normal", _compact_button_style(CORAL.darkened(0.08), CORAL.darkened(0.3)))
+	_charge_button.add_theme_stylebox_override("hover", _compact_button_style(CORAL, CORAL.darkened(0.25)))
+	_charge_button.add_theme_stylebox_override("pressed", _compact_button_style(CORAL.darkened(0.2), CORAL.darkened(0.35)))
+	_charge_button.add_theme_stylebox_override("disabled", _compact_button_style(Color(0.86, 0.84, 0.76, 0.55), Color(0.16, 0.38, 0.31, 0.1)))
+	_charge_button.pressed.connect(func() -> void: charge_booster_requested.emit())
+	row.add_child(_charge_button)
 
 
 func _build_dock() -> void:
@@ -748,6 +882,19 @@ func _update_hold_button() -> void:
 		_hold_status.text = "до хода"
 
 
+func _update_boost_ui() -> void:
+	if _boost_bar == null:
+		return
+	_boost_bar.value = float(_boost_charge)
+	_boost_text.text = "%d%%" % _boost_charge
+	var active: bool = _boost_can_shift and _state == 0 and not _input_locked
+	for button: Button in _wind_buttons:
+		button.disabled = not active
+	if _charge_button != null:
+		_charge_button.visible = _boost_charge < 100
+		_charge_button.disabled = not (_boost_can_buy and _state == 0 and not _input_locked)
+
+
 func _apply_displayed_score(value: float) -> void:
 	_displayed_score = value
 	_score_label.text = _format_number(roundi(value))
@@ -881,6 +1028,23 @@ func _hint_style() -> StyleBoxFlat:
 	style.content_margin_top = 5
 	style.content_margin_bottom = 5
 	style.shadow_color = Color(0.08, 0.20, 0.16, 0.16)
+	style.shadow_size = 4
+	style.shadow_offset = Vector2(0, 2)
+	return style
+
+
+func _wind_style() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(1, 0.965, 0.89, 0.82)
+	style.corner_radius_top_left = 14
+	style.corner_radius_top_right = 14
+	style.corner_radius_bottom_left = 14
+	style.corner_radius_bottom_right = 14
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
+	style.shadow_color = Color(0.08, 0.20, 0.16, 0.15)
 	style.shadow_size = 4
 	style.shadow_offset = Vector2(0, 2)
 	return style

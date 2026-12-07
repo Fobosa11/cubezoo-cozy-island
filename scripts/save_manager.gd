@@ -20,6 +20,9 @@ func default_data() -> Dictionary:
 		"total_score": 0,
 		"grid_size": 5,
 		"grid_cells": _empty_cells(5),
+		"cell_modifiers": _empty_cells(5),
+		"boost_charge": 0,
+		"turn_count": 0,
 		"current_tier": 1,
 		"next_tier": 1,
 		"hold_tier": 0,
@@ -82,6 +85,16 @@ func validate(data: Dictionary) -> bool:
 		return false
 	if not _valid_cells(cells as Array, grid_size):
 		return false
+	if data.has("cell_modifiers"):
+		var modifiers: Variant = data.get("cell_modifiers")
+		if not modifiers is Array or not _valid_modifiers(modifiers as Array, grid_size):
+			return false
+	if data.has("boost_charge"):
+		var charge: int = int(data["boost_charge"])
+		if charge < 0 or charge > 100:
+			return false
+	if data.has("turn_count") and int(data["turn_count"]) < 0:
+		return false
 	for field: String in ["level_score", "total_score", "current_tier", "next_tier", "hold_tier", "can_hold"]:
 		if not data.has(field):
 			return false
@@ -99,10 +112,14 @@ func validate(data: Dictionary) -> bool:
 
 func make_snapshot(grid_cells: Array, grid_size: int, level_score: int,
 		total_score: int, current_tier: int, next_tier: int, hold_tier: int,
-		can_hold: bool) -> Dictionary:
+		can_hold: bool, cell_modifiers: Array = [], boost_charge: int = 0,
+		turn_count: int = 0) -> Dictionary:
 	return {
 		"grid_size": grid_size,
 		"grid_cells": grid_cells,
+		"cell_modifiers": cell_modifiers,
+		"boost_charge": clampi(boost_charge, 0, 100),
+		"turn_count": turn_count,
 		"level_score": level_score,
 		"total_score": total_score,
 		"current_tier": current_tier,
@@ -124,6 +141,22 @@ func _valid_cells(cells: Array, grid_size: int) -> bool:
 		for tier_value: Variant in row:
 			var tier: int = int(tier_value)
 			if tier < 0 or tier > 10:
+				return false
+	return true
+
+
+func _valid_modifiers(rows: Array, grid_size: int) -> bool:
+	if rows.size() != grid_size:
+		return false
+	for row_value: Variant in rows:
+		if not row_value is Array:
+			return false
+		var row: Array = row_value as Array
+		if row.size() != grid_size:
+			return false
+		for value: Variant in row:
+			var modifier: int = int(value)
+			if modifier < 0 or modifier > 2:
 				return false
 	return true
 

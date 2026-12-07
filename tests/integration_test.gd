@@ -45,6 +45,10 @@ func _run() -> void:
 
 	await _test_preview_and_highlight()
 	await _test_hold_basket()
+	await _test_wind_shift()
+	await _test_bonus_merge()
+	await _test_boost_purchase()
+	await _test_winter_ice()
 	await _test_single_merge_undo_and_autosave()
 	await _test_three_step_cascade()
 	await _test_tier_10()
@@ -91,6 +95,75 @@ func _test_hold_basket() -> void:
 	_check(not gm.hold_used, "placing unlocks the basket")
 	gm.request_hold()
 	_check(gm.current_tier == 3, "basket swaps the stored pet back in")
+
+
+func _test_wind_shift() -> void:
+	await _prepare_board({Vector2i(0, 0): 1}, 1, 100)
+	gm.request_shift(Vector2i.RIGHT)
+	await _wait_for_idle()
+	_check(gm.logic.get_tier(Vector2i(1, 0)) == 1, "wind moves an animal one cell")
+	_check(gm.logic.boost_charge == 0, "wind consumes its full charge")
+	_check(gm.undo_available, "wind is undoable")
+	_check(view.get_animal(Vector2i(1, 0)) != null, "wind animates the visible animal")
+	var saved: Dictionary = save_manager.call("load_game") as Dictionary
+	_check(int(saved.get("boost_charge", -1)) == 0, "wind autosaves boost charge")
+	gm.request_undo()
+	await _wait_for_idle()
+	_check(gm.logic.get_tier(Vector2i(0, 0)) == 1, "undo restores the pre-wind position")
+	_check(gm.logic.boost_charge == 100, "undo restores boost charge")
+
+
+func _test_bonus_merge() -> void:
+	await _prepare_board({
+		Vector2i(1, 2): 1,
+		Vector2i(3, 2): 1,
+	}, 1)
+	gm.logic.set_modifier(Vector2i(1, 2), GridLogic.CellModifier.BONUS)
+	view.set_cell_modifier(Vector2i(1, 2), GridLogic.CellModifier.BONUS)
+	gm.request_place(Vector2i(2, 2))
+	await _wait_for_idle()
+	_check(gm.total_score == 60, "bonus merge doubles the total points")
+	_check(gm.logic.boost_charge == 65, "bonus merge grants 65% boost charge")
+	_check(gm.logic.get_modifier(Vector2i(1, 2)) == GridLogic.CellModifier.NONE,
+		"bonus modifier is removed on merge")
+	var saved: Dictionary = save_manager.call("load_game") as Dictionary
+	_check(int(saved.get("boost_charge", -1)) == 65, "bonus charge is autosaved")
+
+
+func _test_boost_purchase() -> void:
+	await _prepare_board({}, 1)
+	gm.total_score = 1000
+	gm.logic.boost_charge = 0
+	gm.boost_changed.emit(0, false, true)
+	gm.request_charge_booster()
+	_check(gm.logic.boost_charge == 100, "instant charge fills the wind gauge")
+	_check(gm.total_score == 500, "instant charge costs 500 comfort points")
+	var saved: Dictionary = save_manager.call("load_game") as Dictionary
+	_check(int(saved.get("boost_charge", 0)) == 100, "purchased charge is autosaved")
+
+
+func _test_winter_ice() -> void:
+	gm.current_level = 4
+	gm.current_level_config = levels.get_level(4)
+	gm.state = GameManager.State.WAITING_INPUT
+	gm.logic.init_grid(6)
+	view.build_grid(6)
+	view.clear_modifiers()
+	gm._seed_winter_ice()
+	await process_frame
+	var ice_count: int = gm.logic.count_modifier(GridLogic.CellModifier.ICE)
+	_check(ice_count >= 2 and ice_count <= 3, "winter level seeds 2-3 ice cells")
+	var ice_visuals: int = 0
+	for value: Variant in gm.logic.cell_modifiers.keys():
+		var cell: Vector2i = value as Vector2i
+		var tile: GridTile = view.tiles.get(cell) as GridTile
+		if tile != null and tile.modifier == GridLogic.CellModifier.ICE:
+			ice_visuals += 1
+	_check(ice_visuals == ice_count, "ice cells have visible frosted rims")
+
+	gm.current_level = 1
+	gm.current_level_config = levels.get_level(1)
+	await _prepare_board({}, 1)
 
 
 func _test_single_merge_undo_and_autosave() -> void:
@@ -193,6 +266,9 @@ func _test_level_advance_to_6x6() -> void:
 
 func _test_save_restore_new_scene() -> void:
 	await process_frame
+	gm.logic.boost_charge = 55
+	gm.logic.set_modifier(Vector2i(0, 0), GridLogic.CellModifier.BONUS)
+	gm.boost_changed.emit(55, false, true)
 	gm.request_place(Vector2i(5, 5))
 	await _wait_for_idle()
 	var expected_tier: int = gm.logic.get_tier(Vector2i(5, 5))
@@ -215,28 +291,38 @@ func _test_save_restore_new_scene() -> void:
 		"restart restores the visible animal without a drop animation")
 	_check(restored.get_node("BackgroundLayer").current_level == 3,
 		"restart restores the level background")
+	_check(gm2.logic.boost_charge == 55, "restart restores boost charge")
+	_check(gm2.logic.get_modifier(Vector2i(0, 0)) == GridLogic.CellModifier.BONUS,
+		"restart restores cell modifiers")
+	_check((view2.tiles[Vector2i(0, 0)] as GridTile).modifier == GridLogic.CellModifier.BONUS,
+		"restart restores modifier visuals")
 	_check(gm2.undo_available, "restart restores the undo snapshot")
 	gm2.request_undo()
 	await _wait_for_other_idle(gm2)
 	_check(gm2.logic.total_animals() == 0, "undo after restart restores the previous board")
+	_check(gm2.logic.boost_charge == 55, "undo after restart restores boost charge")
+	_check(gm2.logic.get_modifier(Vector2i(0, 0)) == GridLogic.CellModifier.BONUS,
+		"undo after restart restores the bonus modifier")
 	gm2.request_reset_progress()
 	await _wait_for_other_idle(gm2)
 	_check(gm2.current_level == 1, "reset progress returns to level 1")
 	_check(gm2.logic.size == 5, "reset progress rebuilds the 5x5 grid")
 	_check(gm2.total_score == 0, "reset progress clears the total score")
 	_check(gm2.logic.total_animals() == 0, "reset progress clears the board")
+	_check(gm2.logic.boost_charge == 0, "reset progress clears boost charge")
 	var reset_save: Dictionary = save_manager.call("load_game") as Dictionary
 	_check(int(reset_save.get("current_level", 0)) == 1, "reset progress overwrites the save slot")
 	restored.queue_free()
 	await process_frame
 
 
-func _prepare_board(cells: Dictionary, current: int) -> void:
+func _prepare_board(cells: Dictionary, current: int, boost: int = 0) -> void:
 	gm.state = GameManager.State.RESOLVING
 	gm.clear_preview()
 	gm.logic.init_grid(gm.current_level_config.grid_size)
 	view.build_grid(gm.logic.size)
 	view.clear_board()
+	view.clear_modifiers()
 	await process_frame
 	for value: Variant in cells.keys():
 		var cell: Vector2i = value
@@ -244,6 +330,7 @@ func _prepare_board(cells: Dictionary, current: int) -> void:
 		gm.logic.set_tier(cell, tier)
 		await view.spawn_animal(cell, tier, false)
 	gm.logic.score = 0
+	gm.logic.boost_charge = boost
 	gm.total_score = 0
 	gm.current_tier = current
 	gm.next_tier = 1
@@ -251,9 +338,12 @@ func _prepare_board(cells: Dictionary, current: int) -> void:
 	gm.hold_used = false
 	gm.undo_available = false
 	gm.previous_grid_state.clear()
+	gm.previous_cell_modifiers.clear()
 	gm.previous_grid_size = 5
 	gm.previous_score = 0
 	gm.previous_total_score = 0
+	gm.previous_boost_charge = 0
+	gm.previous_turn_count = 0
 	gm.state = GameManager.State.WAITING_INPUT
 	gm.score_changed.emit(0, 0)
 	gm.level_progress_changed.emit(gm.current_level, 0,
@@ -261,6 +351,7 @@ func _prepare_board(cells: Dictionary, current: int) -> void:
 	gm.queue_changed.emit(current, 1)
 	gm.hold_changed.emit(0, true)
 	gm.undo_state_changed.emit(false)
+	gm.boost_changed.emit(boost, boost >= 100, boost < 100)
 	gm.state_changed.emit(gm.state)
 	await process_frame
 

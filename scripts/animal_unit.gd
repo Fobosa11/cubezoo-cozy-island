@@ -30,8 +30,9 @@ var _is_ghost: bool = false
 func _ready() -> void:
 	_fallback_material = StandardMaterial3D.new()
 	_fallback_material.albedo_color = _fallback_color
-	_fallback_material.roughness = 0.55
+	_fallback_material.roughness = 0.75
 	_fallback_material.metallic = 0.0
+	_fallback_material.metallic_specular = 0.2
 	_fallback_material.emission_enabled = true
 	_fallback_material.emission = _fallback_color.darkened(0.12)
 	_fallback_material.emission_energy_multiplier = 0.22
@@ -90,6 +91,21 @@ func _apply_visual() -> void:
 	container.position.z -= center.z
 	container.position.y -= fitted_bounds.position.y
 	fallback_cube.visible = false
+	_tune_model_materials(instance)
+
+
+func _tune_model_materials(root: Node) -> void:
+	for node: Node in root.find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance := node as MeshInstance3D
+		if mesh_instance.mesh == null:
+			continue
+		for surface: int in mesh_instance.mesh.get_surface_count():
+			var material: Material = mesh_instance.mesh.surface_get_material(surface)
+			if material is StandardMaterial3D:
+				var standard := material as StandardMaterial3D
+				standard.roughness = 0.75
+				standard.metallic = 0.0
+				standard.metallic_specular = 0.2
 
 
 func _combined_aabb(root: Node) -> AABB:

@@ -1,6 +1,7 @@
-[gd_scene load_steps=13 format=3]
+[gd_scene load_steps=18 format=3]
 
 [ext_resource type="Script" path="res://scripts/tile.gd" id="1_tile"]
+[ext_resource type="Texture2D" path="res://assets/effects/weather/petal_1.png" id="2_petal"]
 
 [sub_resource type="BoxMesh" id="BoxMesh_base"]
 size = Vector3(0.68, 0.34, 0.68)
@@ -41,6 +42,31 @@ emission_enabled = true
 emission = Color(1, 0.521569, 0.168627, 1)
 emission_energy_multiplier = 0.8
 
+[sub_resource type="BoxMesh" id="BoxMesh_bonus"]
+size = Vector3(0.62, 0.01, 0.62)
+
+[sub_resource type="StandardMaterial3D" id="Mat_bonus"]
+albedo_color = Color(1, 0.65098, 0.792157, 0.46)
+transparency = 1
+shading_mode = 0
+emission_enabled = true
+emission = Color(1, 0.760784, 0.54902, 1)
+emission_energy_multiplier = 1.1
+
+[sub_resource type="TorusMesh" id="Torus_ice"]
+inner_radius = 0.275
+outer_radius = 0.33
+rings = 40
+ring_segments = 4
+
+[sub_resource type="StandardMaterial3D" id="Mat_ice"]
+albedo_color = Color(0.560784, 0.858824, 1, 0.72)
+transparency = 1
+shading_mode = 0
+emission_enabled = true
+emission = Color(0.611765, 0.917647, 1, 1)
+emission_energy_multiplier = 0.95
+
 [sub_resource type="TorusMesh" id="Torus_highlight"]
 inner_radius = 0.255
 outer_radius = 0.33
@@ -61,11 +87,13 @@ size = Vector3(0.7, 0.72, 0.7)
 script = ExtResource("1_tile")
 
 [node name="Base" type="MeshInstance3D" parent="."]
+visible = false
 position = Vector3(0, -0.29, 0)
 mesh = SubResource("BoxMesh_base")
 material_override = SubResource("Mat_dirt")
 
 [node name="Grass" type="MeshInstance3D" parent="."]
+visible = false
 position = Vector3(0, -0.06, 0)
 mesh = SubResource("BoxMesh_grass")
 material_override = SubResource("Mat_grass")
@@ -91,6 +119,28 @@ visible = false
 mesh = SubResource("Torus_highlight")
 material_override = SubResource("Mat_merge_ring")
 cast_shadow = 0
+
+[node name="BonusGlow" type="MeshInstance3D" parent="."]
+visible = false
+position = Vector3(0, 0.006, 0)
+mesh = SubResource("BoxMesh_bonus")
+material_override = SubResource("Mat_bonus")
+cast_shadow = 0
+
+[node name="IceRim" type="MeshInstance3D" parent="."]
+visible = false
+position = Vector3(0, 0.018, 0)
+scale = Vector3(1, 0.32, 1)
+mesh = SubResource("Torus_ice")
+material_override = SubResource("Mat_ice")
+cast_shadow = 0
+
+[node name="BonusPetal" type="Sprite3D" parent="."]
+visible = false
+position = Vector3(0, 0.26, 0)
+pixel_size = 0.0018
+billboard = 1
+texture = ExtResource("2_petal")
 
 [node name="ClickArea" type="Area3D" parent="."]
 collision_layer = 1

@@ -10,6 +10,7 @@ extends Node
 @onready var grid_view: GridView = $GameView/SubViewport/GridView
 @onready var game_manager: GameManager = $GameManager
 @onready var ui: UIController = $UI
+@onready var weather: WeatherEffects = $WeatherLayer
 
 var levels: LevelsConfig
 
@@ -34,6 +35,9 @@ func _ready() -> void:
 	grid_view.tier_table = table
 	ui.setup(table)
 	game_manager.configure(grid_view, levels)
+	var audio: Node = get_node_or_null("/root/AudioManager")
+	if audio != null:
+		ui.set_sound_muted(bool(audio.call("is_muted")))
 
 
 func _build_environment() -> void:
@@ -41,10 +45,12 @@ func _build_environment() -> void:
 	environment.background_mode = Environment.BG_CLEAR_COLOR
 	environment.background_color = Color(0, 0, 0, 0)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("#ffedcd")
-	environment.ambient_light_energy = 0.72
+	environment.ambient_light_color = Color("#FFF8EE")
+	environment.ambient_light_energy = 0.45
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
-	environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
+	environment.tonemap_white = 1.2
+	environment.glow_enabled = false
 	world_environment.environment = environment
 	viewport.transparent_bg = true
 
@@ -55,6 +61,9 @@ func _wire_signals() -> void:
 	ui.hold_requested.connect(game_manager.request_hold)
 	ui.next_level_requested.connect(game_manager.request_next_level)
 	ui.reset_progress_requested.connect(game_manager.request_reset_progress)
+	ui.wind_requested.connect(game_manager.request_shift)
+	ui.charge_booster_requested.connect(game_manager.request_charge_booster)
+	ui.sound_toggle_requested.connect(_on_sound_toggle)
 
 	game_manager.score_changed.connect(ui.set_score)
 	game_manager.level_progress_changed.connect(ui.set_level_progress)
@@ -63,15 +72,30 @@ func _wire_signals() -> void:
 	game_manager.queue_changed.connect(ui.set_queue)
 	game_manager.state_changed.connect(ui.set_state)
 	game_manager.combo_announced.connect(ui.show_combo)
+	game_manager.bonus_triggered.connect(ui.show_bonus)
 	game_manager.soft_reset_started.connect(ui.show_soft_reset)
 	game_manager.soft_reset_finished.connect(ui.hide_soft_reset)
 	game_manager.undo_state_changed.connect(ui.set_undo_available)
 	game_manager.hold_changed.connect(ui.set_hold)
+	game_manager.boost_changed.connect(ui.set_boost)
+
+
+func _on_sound_toggle() -> void:
+	var audio: Node = get_node_or_null("/root/AudioManager")
+	if audio == null:
+		return
+	audio.call("toggle_mute")
+	ui.set_sound_muted(bool(audio.call("is_muted")))
 
 
 func _on_level_changed(level: LevelConfig, animate_background: bool) -> void:
 	_apply_level(level, animate_background)
 	ui.set_level(level)
+	var audio: Node = get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("set_era", "japan" if level.level <= 4 else "medieval")
+	if weather != null:
+		weather.set_level(level)
 
 
 func _apply_level(level: LevelConfig, animate_background: bool) -> void:

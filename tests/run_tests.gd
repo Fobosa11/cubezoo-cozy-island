@@ -5,6 +5,7 @@ extends SceneTree
 const SUITES: Array[String] = [
 	"res://tests/test_merge.gd",
 	"res://tests/test_stage6.gd",
+	"res://tests/test_stage7.gd",
 ]
 
 

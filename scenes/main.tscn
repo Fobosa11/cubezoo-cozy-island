@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/background_layer.gd" id="2_bg"]
@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://scripts/grid_view.gd" id="4_grid"]
 [ext_resource type="Script" path="res://scripts/game_manager.gd" id="5_game"]
 [ext_resource type="Script" path="res://scripts/ui_controller.gd" id="6_ui"]
+[ext_resource type="Script" path="res://scripts/weather_effects.gd" id="7_weather"]
 
 [node name="Main" type="Node"]
 script = ExtResource("1_main")
@@ -37,7 +38,7 @@ msaa_3d = 2
 [node name="Sun" type="DirectionalLight3D" parent="GameView/SubViewport"]
 rotation_degrees = Vector3(-55, -32, 0)
 light_color = Color(1, 0.94902, 0.831373, 1)
-light_energy = 1.05
+light_energy = 0.65
 shadow_enabled = true
 shadow_bias = 0.04
 shadow_normal_bias = 1.1
@@ -47,7 +48,7 @@ light_angular_distance = 1.2
 [node name="FillLight" type="DirectionalLight3D" parent="GameView/SubViewport"]
 rotation_degrees = Vector3(-18, 142, 0)
 light_color = Color(1, 0.87451, 0.768627, 1)
-light_energy = 0.45
+light_energy = 0.2
 
 [node name="Camera3D" type="Camera3D" parent="GameView/SubViewport"]
 script = ExtResource("3_camera")
@@ -66,6 +67,9 @@ script = ExtResource("4_grid")
 
 [node name="GameManager" type="Node" parent="."]
 script = ExtResource("5_game")
+
+[node name="WeatherLayer" type="CanvasLayer" parent="."]
+script = ExtResource("7_weather")
 
 [node name="UI" type="CanvasLayer" parent="."]
 script = ExtResource("6_ui")
