@@ -98,11 +98,19 @@ func _test_hold_basket() -> void:
 
 
 func _test_wind_shift() -> void:
-	await _prepare_board({Vector2i(0, 0): 1}, 1, 100)
+	await _prepare_board({
+		Vector2i(0, 0): 1,
+		Vector2i(3, 0): 2,
+	}, 1, 100)
+	gm.request_place(Vector2i(0, 0))
+	_check(gm.selected_cell == Vector2i(0, 0), "tap on a pet selects it for the wind")
+	_check(not gm.undo_available, "selection alone does not create an undo step")
 	gm.request_shift(Vector2i.RIGHT)
 	await _wait_for_idle()
-	_check(gm.logic.get_tier(Vector2i(1, 0)) == 1, "wind moves an animal one cell")
+	_check(gm.logic.get_tier(Vector2i(1, 0)) == 1, "wind moves only the selected animal")
+	_check(gm.logic.get_tier(Vector2i(3, 0)) == 2, "wind leaves other animals untouched")
 	_check(gm.logic.boost_charge == 0, "wind consumes its full charge")
+	_check(gm.selected_cell.x < 0, "wind clears the selection")
 	_check(gm.undo_available, "wind is undoable")
 	_check(view.get_animal(Vector2i(1, 0)) != null, "wind animates the visible animal")
 	var saved: Dictionary = save_manager.call("load_game") as Dictionary
@@ -110,6 +118,7 @@ func _test_wind_shift() -> void:
 	gm.request_undo()
 	await _wait_for_idle()
 	_check(gm.logic.get_tier(Vector2i(0, 0)) == 1, "undo restores the pre-wind position")
+	_check(gm.logic.get_tier(Vector2i(3, 0)) == 2, "undo leaves the other animal in place")
 	_check(gm.logic.boost_charge == 100, "undo restores boost charge")
 
 

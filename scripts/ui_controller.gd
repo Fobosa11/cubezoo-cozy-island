@@ -74,6 +74,7 @@ var _boost_can_shift: bool = false
 var _boost_can_buy: bool = false
 var _sound_button: Button
 var _muted: bool = false
+var _wind_selected: bool = false
 var _hold_name: Label
 var _hold_status: Label
 var _hold_tier: int = 0
@@ -169,7 +170,7 @@ func set_state(new_state: int) -> void:
 		return
 	match new_state:
 		0:
-			_hint_label.text = "Выбери пустую клетку"
+			_hint_label.text = "Ветер: выбери направление" if _wind_selected else "Выбери пустую клетку"
 			_current_card.modulate = Color.WHITE
 		1:
 			_hint_label.text = "Соединяем зверьков…"
@@ -193,6 +194,12 @@ func set_hold(held_tier: int, can_use: bool) -> void:
 	_render_preview(_hold_viewport, held_tier)
 	_hold_name.text = _russian_name(held_tier) if held_tier > 0 else "ПУСТО"
 	_update_hold_button()
+
+
+func set_wind_selection(has_selection: bool) -> void:
+	_wind_selected = has_selection
+	if _state == 0 and _hint_label != null:
+		_hint_label.text = "Ветер: выбери направление" if has_selection else "Выбери пустую клетку"
 
 
 func set_boost(charge: int, can_shift: bool, can_buy: bool) -> void:
@@ -375,7 +382,7 @@ func _build_ui() -> void:
 	hint_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_vbox.add_child(hint_panel)
-	_hint_label = _make_label("Выбери пустую клетку", 18, INK, true)
+	_hint_label = _make_label("Выбери пустую клетку", 21, INK, true)
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint_label.add_theme_constant_override("outline_size", 0)
 	hint_panel.add_child(_hint_label)
@@ -416,7 +423,7 @@ func _build_header() -> Control:
 	left_panel.add_child(title_box)
 	header.add_child(left_panel)
 
-	var title := _make_label("CUBEZOO", 34, GREEN_DARK, true)
+	var title := _make_label("CUBEZOO", 38, GREEN_DARK, true)
 	title.add_theme_color_override("font_outline_color", Color(1, 0.96, 0.88, 0.9))
 	title.add_theme_constant_override("outline_size", 5)
 	title.add_theme_color_override("font_shadow_color", Color(0.08, 0.19, 0.16, 0.45))
@@ -424,18 +431,18 @@ func _build_header() -> Control:
 	title.add_theme_constant_override("shadow_offset_y", 4)
 	title_box.add_child(title)
 
-	_level_label = _make_label("УРОВЕНЬ 1 • ЯПОНИЯ", 15, INK, true)
+	_level_label = _make_label("УРОВЕНЬ 1 • ЯПОНИЯ", 18, INK, true)
 	_level_label.add_theme_color_override("font_outline_color", Color(1, 0.96, 0.88, 0.8))
 	_level_label.add_theme_constant_override("outline_size", 3)
 	title_box.add_child(_level_label)
 
-	_season_label = _make_label("ЛЕТО · 5×5", 12, INK_SOFT, true)
+	_season_label = _make_label("ЛЕТО · 5×5", 14, INK_SOFT, true)
 	_season_label.add_theme_color_override("font_outline_color", Color(1, 0.96, 0.88, 0.7))
 	_season_label.add_theme_constant_override("outline_size", 2)
 	title_box.add_child(_season_label)
 
 	_progress_bar = ProgressBar.new()
-	_progress_bar.custom_minimum_size = Vector2(258, 14)
+	_progress_bar.custom_minimum_size = Vector2(280, 18)
 	_progress_bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_progress_bar.show_percentage = false
 	_progress_bar.max_value = 1.0
@@ -444,18 +451,18 @@ func _build_header() -> Control:
 	_progress_bar.add_theme_stylebox_override("fill", _progress_style(GOLD))
 	title_box.add_child(_progress_bar)
 
-	_progress_text = _make_label("0 / 2 500", 11, INK, true)
+	_progress_text = _make_label("0 / 2 500", 14, INK, true)
 	_progress_text.add_theme_color_override("font_outline_color", Color(1, 0.96, 0.88, 0.9))
 	_progress_text.add_theme_constant_override("outline_size", 3)
 	title_box.add_child(_progress_text)
 
 	_next_level_button = Button.new()
 	_next_level_button.text = "СЛЕДУЮЩИЙ УРОВЕНЬ  →"
-	_next_level_button.custom_minimum_size = Vector2(218, 32)
+	_next_level_button.custom_minimum_size = Vector2(240, 42)
 	_next_level_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_next_level_button.focus_mode = Control.FOCUS_NONE
 	_next_level_button.visible = false
-	_next_level_button.add_theme_font_size_override("font_size", 13)
+	_next_level_button.add_theme_font_size_override("font_size", 16)
 	_next_level_button.add_theme_color_override("font_color", CREAM)
 	_next_level_button.add_theme_color_override("font_hover_color", CREAM)
 	_next_level_button.add_theme_stylebox_override("normal", _button_style(GREEN, GREEN_DARK))
@@ -480,15 +487,15 @@ func _build_header() -> Control:
 	score_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_score_panel.add_child(score_box)
 
-	var score_caption := _make_label("♥  УЮТ", 13, CORAL, true)
+	var score_caption := _make_label("♥  УЮТ", 15, CORAL, true)
 	score_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	score_box.add_child(score_caption)
 
-	_score_label = _make_label("0", 32, INK, true)
+	_score_label = _make_label("0", 36, INK, true)
 	_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	score_box.add_child(_score_label)
 
-	_score_delta_label = _make_label("", 16, GREEN_DARK, true)
+	_score_delta_label = _make_label("", 18, GREEN_DARK, true)
 	_score_delta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_score_delta_label.modulate = Color(1, 1, 1, 0)
 	score_box.add_child(_score_delta_label)
@@ -501,9 +508,9 @@ func _build_header() -> Control:
 	_reset_button = Button.new()
 	_reset_button.text = "↺"
 	_reset_button.tooltip_text = "Сбросить прогресс"
-	_reset_button.custom_minimum_size = Vector2(42, 26)
+	_reset_button.custom_minimum_size = Vector2(50, 32)
 	_reset_button.focus_mode = Control.FOCUS_NONE
-	_reset_button.add_theme_font_size_override("font_size", 15)
+	_reset_button.add_theme_font_size_override("font_size", 18)
 	_reset_button.add_theme_color_override("font_color", INK_SOFT)
 	_reset_button.add_theme_color_override("font_hover_color", INK)
 	_reset_button.add_theme_stylebox_override("normal", _compact_button_style(Color(1, 0.97, 0.9, 0.72), Color(0.16, 0.38, 0.31, 0.18)))
@@ -515,9 +522,9 @@ func _build_header() -> Control:
 	_sound_button = Button.new()
 	_sound_button.text = "♪"
 	_sound_button.tooltip_text = "Выключить звук"
-	_sound_button.custom_minimum_size = Vector2(42, 26)
+	_sound_button.custom_minimum_size = Vector2(50, 32)
 	_sound_button.focus_mode = Control.FOCUS_NONE
-	_sound_button.add_theme_font_size_override("font_size", 16)
+	_sound_button.add_theme_font_size_override("font_size", 20)
 	_sound_button.add_theme_color_override("font_color", INK)
 	_sound_button.add_theme_color_override("font_hover_color", INK)
 	_sound_button.add_theme_stylebox_override("normal", _compact_button_style(Color(1, 0.97, 0.9, 0.72), Color(0.16, 0.38, 0.31, 0.18)))
@@ -562,11 +569,11 @@ func _build_wind_panel() -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	panel.add_child(row)
 
-	var title := _make_label("ВЕТЕР", 13, INK, true)
+	var title := _make_label("ВЕТЕР", 16, INK, true)
 	row.add_child(title)
 
 	_boost_bar = ProgressBar.new()
-	_boost_bar.custom_minimum_size = Vector2(90, 12)
+	_boost_bar.custom_minimum_size = Vector2(112, 16)
 	_boost_bar.show_percentage = false
 	_boost_bar.max_value = 100.0
 	_boost_bar.value = 0.0
@@ -574,8 +581,8 @@ func _build_wind_panel() -> void:
 	_boost_bar.add_theme_stylebox_override("fill", _progress_style(Color("#62d5c0")))
 	row.add_child(_boost_bar)
 
-	_boost_text = _make_label("0%", 11, INK_SOFT, true)
-	_boost_text.custom_minimum_size = Vector2(34, 0)
+	_boost_text = _make_label("0%", 14, INK_SOFT, true)
+	_boost_text.custom_minimum_size = Vector2(42, 0)
 	row.add_child(_boost_text)
 
 	var directions: Array = [
@@ -587,9 +594,9 @@ func _build_wind_panel() -> void:
 	for def: Dictionary in directions:
 		var button := Button.new()
 		button.text = String(def["label"])
-		button.custom_minimum_size = Vector2(27, 24)
+		button.custom_minimum_size = Vector2(38, 34)
 		button.focus_mode = Control.FOCUS_NONE
-		button.add_theme_font_size_override("font_size", 14)
+		button.add_theme_font_size_override("font_size", 19)
 		button.add_theme_color_override("font_color", CREAM)
 		button.add_theme_color_override("font_hover_color", CREAM)
 		button.add_theme_color_override("font_disabled_color", Color(0.35, 0.42, 0.38, 0.5))
@@ -604,9 +611,9 @@ func _build_wind_panel() -> void:
 
 	_charge_button = Button.new()
 	_charge_button.text = "ЗАРЯД 500"
-	_charge_button.custom_minimum_size = Vector2(84, 24)
+	_charge_button.custom_minimum_size = Vector2(104, 34)
 	_charge_button.focus_mode = Control.FOCUS_NONE
-	_charge_button.add_theme_font_size_override("font_size", 10)
+	_charge_button.add_theme_font_size_override("font_size", 12)
 	_charge_button.add_theme_color_override("font_color", CREAM)
 	_charge_button.add_theme_color_override("font_disabled_color", Color(0.35, 0.42, 0.38, 0.48))
 	_charge_button.add_theme_stylebox_override("normal", _compact_button_style(CORAL.darkened(0.08), CORAL.darkened(0.3)))
@@ -643,11 +650,11 @@ func _build_dock() -> void:
 	current_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	current_box.add_child(current_text)
 
-	var now_caption := _make_label("СЕЙЧАС", 11, INK_SOFT, false)
+	var now_caption := _make_label("СЕЙЧАС", 13, INK_SOFT, false)
 	current_text.add_child(now_caption)
-	_current_name = _make_label("—", 23, INK, true)
+	_current_name = _make_label("—", 26, INK, true)
 	current_text.add_child(_current_name)
-	_current_tier_label = _make_label("", 12, GREEN, false)
+	_current_tier_label = _make_label("", 14, GREEN, false)
 	current_text.add_child(_current_tier_label)
 
 	var arrow := _make_label("→", 28, Color("#c6ad87"), true)
@@ -669,23 +676,23 @@ func _build_dock() -> void:
 	next_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	next_box.add_child(next_text)
 
-	var next_caption := _make_label("ДАЛЕЕ", 11, INK_SOFT, false)
+	var next_caption := _make_label("ДАЛЕЕ", 13, INK_SOFT, false)
 	next_text.add_child(next_caption)
-	_next_name = _make_label("—", 19, INK, true)
+	_next_name = _make_label("—", 22, INK, true)
 	next_text.add_child(_next_name)
-	_next_tier_label = _make_label("", 11, GREEN, false)
+	_next_tier_label = _make_label("", 13, GREEN, false)
 	next_text.add_child(_next_tier_label)
 
 	var divider := ColorRect.new()
 	divider.color = Color(0.16, 0.38, 0.31, 0.14)
-	divider.custom_minimum_size = Vector2(1, 64)
+	divider.custom_minimum_size = Vector2(1, 72)
 	divider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(divider)
 
 	_hold_button = Button.new()
 	_hold_button.text = ""
-	_hold_button.custom_minimum_size = Vector2(146, 92)
+	_hold_button.custom_minimum_size = Vector2(158, 104)
 	_hold_button.focus_mode = Control.FOCUS_NONE
 	_hold_button.add_theme_stylebox_override("normal", _hold_style(CREAM_DARK, Color(0.16, 0.38, 0.31, 0.18)))
 	_hold_button.add_theme_stylebox_override("hover", _hold_style(Color("#fff1d4"), GOLD))
@@ -718,20 +725,20 @@ func _build_dock() -> void:
 	hold_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hold_row.add_child(hold_text)
 
-	var hold_caption := _make_label("ЗАПАС", 10, INK_SOFT, false)
+	var hold_caption := _make_label("ЗАПАС", 12, INK_SOFT, false)
 	hold_text.add_child(hold_caption)
-	_hold_name = _make_label("ПУСТО", 15, INK, true)
+	_hold_name = _make_label("ПУСТО", 18, INK, true)
 	hold_text.add_child(_hold_name)
-	_hold_status = _make_label("отложить", 10, GREEN, false)
+	_hold_status = _make_label("отложить", 12, GREEN, false)
 	hold_text.add_child(_hold_status)
 
 
 func _build_undo() -> void:
 	_undo_button = Button.new()
 	_undo_button.text = "↩   ОТМЕНИТЬ ХОД"
-	_undo_button.custom_minimum_size = Vector2(0, 58)
+	_undo_button.custom_minimum_size = Vector2(0, 64)
 	_undo_button.focus_mode = Control.FOCUS_NONE
-	_undo_button.add_theme_font_size_override("font_size", 19)
+	_undo_button.add_theme_font_size_override("font_size", 22)
 	_undo_button.add_theme_color_override("font_color", CREAM)
 	_undo_button.add_theme_color_override("font_hover_color", CREAM)
 	_undo_button.add_theme_color_override("font_pressed_color", CREAM)

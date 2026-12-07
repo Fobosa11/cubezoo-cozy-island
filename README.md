@@ -1,11 +1,10 @@
 # CubeZoo: Cozy Island — Stage 7
 
-Уютная merge-3 игра в 2.5D: восемь изометрических локаций, прозрачные тайлы с
-видимым каркасом кубов, зверьки Kenney, динамическая сетка 5×5…8×8 и полное
-автосохранение. На седьмом этапе добавлены бустер **«Ветер»**, бонусные клетки,
+Уютная merge-3 игра в 2.5D: восемь изометрических локаций, объёмные кубы поля,
+зверьки Kenney, динамическая сетка 5×5…8×8 и полное автосохранение. На седьмом этапе добавлены бустер **«Ветер»**, бонусные клетки,
 иней, сезонная погода, ACES-освещение, адаптивный звук и вибрация.
 
-[![Скачать Android APK](https://img.shields.io/badge/Android-APK%20v7.0-3d8c74?style=for-the-badge&logo=android)](https://github.com/Fobosa11/cubezoo-cozy-island/releases/latest/download/CubeZoo-CozyIsland-v7-debug.apk)
+[![Скачать Android APK](https://img.shields.io/badge/Android-APK%20v7.1-3d8c74?style=for-the-badge&logo=android)](https://github.com/Fobosa11/cubezoo-cozy-island/releases/latest/download/CubeZoo-CozyIsland-v7.1-debug.apk)
 [![GitHub](https://img.shields.io/badge/GitHub-Fobosa11%2Fcubezoo--cozy--island-29443c?style=for-the-badge&logo=github)](https://github.com/Fobosa11/cubezoo-cozy-island)
 
 | Уровень 1 · Япония | Все восемь локаций |
@@ -30,9 +29,9 @@ godot --path .
 
 ## Скачать APK
 
-**[CubeZoo-CozyIsland-v7-debug.apk](https://github.com/Fobosa11/cubezoo-cozy-island/releases/latest/download/CubeZoo-CozyIsland-v7-debug.apk)**
+**[CubeZoo-CozyIsland-v7.1-debug.apk](https://github.com/Fobosa11/cubezoo-cozy-island/releases/latest/download/CubeZoo-CozyIsland-v7.1-debug.apk)**
 
-`com.fobosa11.cubezoo`, versionCode 7, arm64-v8a, Android 7+, debug-подпись.
+`com.fobosa11.cubezoo`, versionCode 8, arm64-v8a, Android 7+, debug-подпись.
 Установка: разрешить неизвестные источники и открыть APK.
 
 Сборка из исходников (Android SDK 34 + JDK 17 + export templates 4.7.2):
@@ -40,19 +39,21 @@ godot --path .
 ```powershell
 $env:TEMP = "$PWD\build\tmp"
 $env:TMP  = $env:TEMP
-godot --headless --path . --export-debug "Android" "build/CubeZoo-CozyIsland-v7-debug.apk"
+godot --headless --path . --export-debug "Android" "build/CubeZoo-CozyIsland-v7.1-debug.apk"
 ```
 
 ## Управление
 
 - **Клик / тап** по пустой клетке — поставить текущего зверька.
+- **Тап по занятой клетке** — выбрать этого зверька для «Ветра»; повторный тап
+  снимает выбор. Стрелки ветра активны только при выбранном зверьке.
 - **Наведение / удержание** — призрак и тёплая подсветка группы слияния.
   На мобильном призрак виден при касании, постановка — при отпускании.
 - **ОТМЕНИТЬ ХОД** — откат последнего действия, включая `hold`, заряд и
   модификаторы; сохраняется после перезапуска.
 - **ЗАПАС** — отложить/обменять текущего зверька. Один раз за ход.
-- **ВЕТЕР** — при 100% заряда одна из четырёх изометрических стрелок сдвигает
-  всех незамороженных зверьков на 1 клетку и запускает BFS-слияния.
+- **ВЕТЕР** — при 100% заряда и выбранном зверьке одна из четырёх стрелок
+  сдвигает только его на 1 клетку и запускает BFS-слияния.
 - **ЗАРЯД 500** — мгновенно заполнить шкалу за 500 очков «Уюта».
 - **СЛЕДУЮЩИЙ УРОВЕНЬ** — появляется при заполненной шкале, переход вручную.
 - **СБРОС** — с подтверждением, начинает с уровня 1.
@@ -78,14 +79,15 @@ godot --headless --path . --export-debug "Android" "build/CubeZoo-CozyIsland-v7-
 
 ## Ветер и клетки
 
-- **Сдвиг:** `GridLogic.shift_grid(direction)` проходит от дальнего края к
-  ближнему, двигает только свободные цели и не трогает `ICE`. Стоимость —
-  100% заряда; при нулевом результате заряд не списывается.
+- **Сдвиг:** `GridLogic.shift_animal(cell, direction)` двигает **только
+  выбранного** зверька, если целевая клетка свободна. `ICE`-зверька сдуть
+  нельзя. Стоимость — 100% заряда; при заблокированном сдвиге заряд не
+  списывается.
 - **Заряд:** обычное слияние +15%, каждый каскадный шаг +35%, бонусная клетка
   +50%. Потолок 100%. Мгновенная зарядка — 500 очков «Уюта».
 - **BONUS (сакура/золото):** появляется с шансом 20% после каждого 5-го хода
   (максимум 2 на поле). Слияние с такой клеткой даёт **×2 очков** и +50% заряда.
-  Визуал: тёплое свечение и покачивающийся лепесток.
+  Визуал: розовая крышка куба и мягкий контур.
 - **ICE (иней):** 2–3 клетки на старте зимних уровней 4 и 8 и после Soft Reset.
   На такую клетку можно ставить зверька, но «Ветер» её не двигает. Иней тает
   при любом ортогонально соседнем слиянии (или слиянии на самой клетке).
@@ -144,8 +146,8 @@ godot --path . --script res://tests/click_test.gd
 Текущий результат:
 
 ```text
-Logic + Save: 212 checks, 0 failures  (80 merge + 78 stage 6 + 54 stage 7)
-Integration:   90 checks, 0 failures
+Logic + Save: 221 checks, 0 failures  (80 merge + 78 stage 6 + 63 stage 7)
+Integration:   95 checks, 0 failures
 Click raycast: PASS
 Parse/import:  0 errors
 ```
@@ -169,11 +171,11 @@ res://
 │   └── levels_config.gd         # 8 уровней, веса, калибровка
 ├── scenes/
 │   ├── main.tscn                # BackgroundLayer + SubViewport + WeatherLayer + UI
-│   ├── tile.tscn                # прозрачный клик, glow/ring, ICE/BONUS
+│   ├── tile.tscn                # куб, unshaded cap, glow/ring, ICE/BONUS
 │   └── animal.tscn
 ├── scripts/
 │   ├── grid_logic.gd            # NxN, BFS, shift_grid, BONUS/ICE, boost
-│   ├── grid_view.gd             # каркас кубов, тени, ghost, сдвиг, idle
+│   ├── grid_view.gd             # кубы, cap, тени, ghost, selection, сдвиг, idle
 │   ├── game_manager.gd          # уровни, ходы, ветер, undo, autosave
 │   ├── level_config.gd
 │   ├── save_manager.gd          # autoload
@@ -198,19 +200,21 @@ res://
 ```
 
 `GridLogic` — чистый `RefCounted`. `BackgroundLayer` — 2D-арт; 3D-зверьки и
-каркас сетки живут в прозрачном `SubViewport`, поэтому оказываются между
+кубы сетки живут в прозрачном `SubViewport`, поэтому оказываются между
 артом и HUD. Ввод по тайлам идёт через `Area3D` (`physics_object_picking`).
 
 ### Особенности
 
-- **Сетка:** тайлы прозрачные; видимость даёт сезонный каркас из 3D-кубов,
-  мягкие blob-тени зверьков и направленные тени.
+- **Сетка:** объёмные кубы с сезонной крышкой; unshaded cap не пересвечивается
+  на пустых клетках, мягкие blob-тени зверьков лежат поверх крышки.
 - **Свет:** ACES tone mapping, `tonemap_white = 1.2`, ambient `#FFF8EE 0.45`,
   sun `0.65`, `glow_enabled = false`; материалы Kenney `roughness 0.75`,
   `metallic_specular 0.2`.
-- **Калибровка:** `grid_offset`, `grid_scale`, `camera_size` в `LevelConfig`;
-  каркас увеличен на 18% от базы этапа 6 и подогнан под подиумы.
+- **Калибровка:** `grid_offset`, `grid_scale = 5/N`, `camera_size = 11.6`;
+  поле целиком помещается в экран на всех N (5…8).
 - **Fallback фона:** сезонный `GradientTexture2D`.
+- **Мобильный UI:** увеличенные шрифты, кнопки и touch-зоны; стрелки ветра
+  включаются только после выбора зверька.
 - **Android:** non-gradle APK, arm64-v8a, immersive mode; для `apksigner`
   нужен writable `TEMP/TMP`.
 

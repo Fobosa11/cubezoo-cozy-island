@@ -182,6 +182,49 @@ func seed_ice(rng: RandomNumberGenerator, count: int = 3) -> Array[Vector2i]:
 	return placed
 
 
+func shift_animal(cell: Vector2i, direction: Vector2i) -> Dictionary:
+	## Stage 7 mobile rule: the wind moves only the selected animal.
+	var result: Dictionary = {
+		"moved": [],
+		"moved_count": 0,
+		"events": [],
+		"melted": [],
+		"charge_spent": 0,
+		"reason": "",
+	}
+	if not (direction in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]):
+		result["reason"] = "bad_direction"
+		return result
+	if not is_inside(cell) or is_empty(cell):
+		result["reason"] = "no_animal"
+		return result
+	if get_modifier(cell) == CellModifier.ICE:
+		result["reason"] = "frozen"
+		return result
+	if boost_charge < SHIFT_COST:
+		result["reason"] = "no_charge"
+		return result
+	var to: Vector2i = cell + direction
+	if not is_inside(to) or not is_empty(to):
+		result["reason"] = "blocked"
+		return result
+
+	var tier: int = get_tier(cell)
+	grid[to] = tier
+	grid[cell] = EMPTY
+	spend_boost(SHIFT_COST)
+	result["moved"] = [{"from": cell, "to": to, "tier": tier}]
+	result["moved_count"] = 1
+	result["charge_spent"] = SHIFT_COST
+	var events: Array[Dictionary] = resolve_merges(to)
+	result["events"] = events
+	var melted: Array[Vector2i] = []
+	for event: Dictionary in events:
+		melted.append_array(event.get("melted_cells", []) as Array)
+	result["melted"] = melted
+	return result
+
+
 func shift_grid(direction: Vector2i) -> Dictionary:
 	## Move every non-frozen animal exactly one cell. Far-edge-first processing
 	## prevents pieces from being moved twice. Consumes the full boost charge

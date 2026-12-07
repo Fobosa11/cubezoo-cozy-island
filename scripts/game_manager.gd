@@ -16,6 +16,7 @@ signal soft_reset_finished
 signal undo_state_changed(available: bool)
 signal hold_changed(held_tier: int, can_use: bool)
 signal boost_changed(charge: int, can_shift: bool, can_buy: bool)
+signal wind_selection_changed(has_selection: bool)
 signal bonus_triggered(points: int)
 
 enum State {
@@ -40,6 +41,7 @@ var undo_available: bool = false
 var hold_tier: int = 0
 var hold_used: bool = false
 var input_locked: bool = false
+var selected_cell: Vector2i = Vector2i(-1, -1)
 
 var previous_grid_state: Dictionary = {}
 var previous_grid_size: int = 5
@@ -107,9 +109,15 @@ func _start_new_game() -> void:
 func request_place(cell: Vector2i) -> void:
 	if state != State.WAITING_INPUT or input_locked:
 		return
-	if logic == null or not logic.is_empty(cell) or current_tier < 1:
+	if logic == null:
+		return
+	if logic.is_occupied(cell):
+		_select_wind_animal(cell)
+		return
+	if not logic.is_empty(cell) or current_tier < 1:
 		return
 	clear_preview()
+	_clear_wind_selection()
 	_place_and_resolve(cell)
 
 
@@ -119,6 +127,7 @@ func request_hold() -> void:
 	if logic == null or current_tier < 1:
 		return
 	clear_preview()
+	_clear_wind_selection()
 	var result: Dictionary = logic.swap_hold(current_tier, hold_tier)
 	if not bool(result["valid"]):
 		return
@@ -138,6 +147,7 @@ func request_undo() -> void:
 	if state != State.WAITING_INPUT or not undo_available or input_locked:
 		return
 	clear_preview()
+	_clear_wind_selection()
 	_undo_last_turn()
 
 
@@ -154,14 +164,18 @@ func request_shift(direction: Vector2i) -> void:
 		return
 	if logic.boost_charge < GridLogic.SHIFT_COST:
 		return
+	if selected_cell.x < 0 or logic.is_empty(selected_cell):
+		return
 	clear_preview()
+	var source: Vector2i = selected_cell
 	var before_grid: Dictionary = logic.grid.duplicate(true)
 	var before_modifiers: Dictionary = logic.cell_modifiers.duplicate(true)
 	var before_boost: int = logic.boost_charge
 	var before_turn: int = logic.turn_count
 	var before_score: int = logic.score
-	var result: Dictionary = logic.shift_grid(direction)
+	var result: Dictionary = logic.shift_animal(source, direction)
 	if int(result.get("moved_count", 0)) == 0:
+		_emit_boost()
 		return
 
 	previous_grid_state = before_grid
@@ -176,6 +190,7 @@ func request_shift(direction: Vector2i) -> void:
 	previous_hold_tier = hold_tier
 	previous_hold_used = hold_used
 	undo_available = true
+	_clear_wind_selection()
 
 	_set_state(State.RESOLVING)
 	undo_state_changed.emit(false)
@@ -210,6 +225,7 @@ func request_reset_progress() -> void:
 		return
 	input_locked = true
 	clear_preview()
+	_clear_wind_selection()
 	_set_state(State.RESOLVING)
 	grid_view.clear_board()
 	var save_manager: Node = _save_manager()
@@ -222,6 +238,7 @@ func set_input_locked(locked: bool) -> void:
 	input_locked = locked
 	if locked:
 		clear_preview()
+		_clear_wind_selection()
 	if grid_view != null:
 		grid_view.set_input_enabled(not locked)
 
@@ -244,6 +261,29 @@ func clear_preview() -> void:
 	_hovered_cell = Vector2i(-1, -1)
 	if grid_view != null:
 		grid_view.clear_preview()
+
+
+func _select_wind_animal(cell: Vector2i) -> void:
+	if selected_cell == cell:
+		_clear_wind_selection()
+		return
+	if logic == null or logic.is_empty(cell):
+		return
+	selected_cell = cell
+	if grid_view != null:
+		grid_view.set_wind_selection(cell)
+	wind_selection_changed.emit(true)
+	_emit_boost()
+
+
+func _clear_wind_selection() -> void:
+	var had_selection: bool = selected_cell.x >= 0
+	selected_cell = Vector2i(-1, -1)
+	if grid_view != null:
+		grid_view.clear_wind_selection()
+	if had_selection:
+		wind_selection_changed.emit(false)
+	_emit_boost()
 
 
 func can_advance_level() -> bool:
@@ -373,7 +413,11 @@ func _seed_winter_ice() -> void:
 
 func _emit_boost() -> void:
 	var charge: int = logic.boost_charge if logic != null else 0
-	var can_shift: bool = state == State.WAITING_INPUT and not input_locked and charge >= GridLogic.SHIFT_COST
+	var has_selection: bool = logic != null and selected_cell.x >= 0 \
+		and logic.is_occupied(selected_cell) \
+		and logic.get_modifier(selected_cell) != GridLogic.CellModifier.ICE
+	var can_shift: bool = state == State.WAITING_INPUT and not input_locked \
+		and charge >= GridLogic.SHIFT_COST and has_selection
 	var can_buy: bool = state == State.WAITING_INPUT and not input_locked and charge < 100 and total_score >= 500
 	boost_changed.emit(charge, can_shift, can_buy)
 
@@ -422,6 +466,7 @@ func _undo_last_turn() -> void:
 func _soft_reset() -> void:
 	_set_state(State.RESETTING)
 	clear_preview()
+	_clear_wind_selection()
 	undo_available = false
 	undo_state_changed.emit(false)
 	_clear_undo()
@@ -461,6 +506,7 @@ func _soft_reset() -> void:
 func _advance_level() -> void:
 	_set_state(State.RESOLVING)
 	clear_preview()
+	_clear_wind_selection()
 	undo_available = false
 	undo_state_changed.emit(false)
 	_clear_undo()

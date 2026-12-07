@@ -9,6 +9,7 @@ var failures: Array[String] = []
 
 func run() -> bool:
 	_test_shift_directions()
+	_test_shift_single_animal()
 	_test_shift_blocked_and_charge()
 	_test_ice_blocks_shift()
 	_test_shift_resolves_merges()
@@ -32,6 +33,36 @@ func _test_shift_directions() -> void:
 			"shift %s puts the animal on the target cell" % direction)
 		_check(logic.is_empty(Vector2i(2, 2)), "shift %s clears the source" % direction)
 		_check(logic.boost_charge == 0, "shift %s consumes 100 charge" % direction)
+
+
+func _test_shift_single_animal() -> void:
+	var logic := _logic(5)
+	logic.boost_charge = 100
+	logic.set_tier(Vector2i(2, 2), 3)
+	logic.set_tier(Vector2i(0, 0), 1)
+	var result: Dictionary = logic.shift_animal(Vector2i(2, 2), Vector2i.RIGHT)
+	_check(int(result["moved_count"]) == 1, "single wind moves the chosen animal")
+	_check(logic.get_tier(Vector2i(3, 2)) == 3, "chosen animal reaches the target")
+	_check(logic.get_tier(Vector2i(0, 0)) == 1, "other animals are not blown away")
+	_check(logic.boost_charge == 0, "single wind spends 100 charge")
+
+	var frozen := _logic(5)
+	frozen.boost_charge = 100
+	frozen.set_tier(Vector2i(2, 2), 4)
+	frozen.set_modifier(Vector2i(2, 2), GridLogic.CellModifier.ICE)
+	var frozen_result: Dictionary = frozen.shift_animal(Vector2i(2, 2), Vector2i.LEFT)
+	_check(int(frozen_result["moved_count"]) == 0, "selected ICE animal cannot be blown")
+
+	var merge_logic := _logic(5)
+	merge_logic.boost_charge = 100
+	merge_logic.set_tier(Vector2i(0, 0), 1)
+	merge_logic.set_tier(Vector2i(1, 0), 1)
+	merge_logic.set_tier(Vector2i(3, 0), 1)
+	var merge_result: Dictionary = merge_logic.shift_animal(Vector2i(3, 0), Vector2i.LEFT)
+	_check(int(merge_result["moved_count"]) == 1, "single wind moves into a gap")
+	_check((merge_result["events"] as Array).size() == 1, "single wind resolves its merge")
+	_check(merge_logic.score == 30, "single wind merge scores")
+	_check(merge_logic.boost_charge == 15, "single wind recharges on the merge")
 
 
 func _test_shift_blocked_and_charge() -> void:

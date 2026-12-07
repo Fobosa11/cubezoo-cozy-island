@@ -78,6 +78,7 @@ func _wire_signals() -> void:
 	game_manager.undo_state_changed.connect(ui.set_undo_available)
 	game_manager.hold_changed.connect(ui.set_hold)
 	game_manager.boost_changed.connect(ui.set_boost)
+	game_manager.wind_selection_changed.connect(ui.set_wind_selection)
 
 
 func _on_sound_toggle() -> void:

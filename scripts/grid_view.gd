@@ -21,6 +21,9 @@ var animals: Dictionary = {}
 var input_enabled: bool = true
 var _frame: MultiMeshInstance3D
 var _frame_material: StandardMaterial3D
+var _selection_ring: MeshInstance3D
+var _selection_tween: Tween
+var _selected_cell: Vector2i = Vector2i(-1, -1)
 var _shadows: Dictionary = {}
 var _shadow_material: StandardMaterial3D
 var _last_press_msec: int = -1000
@@ -43,9 +46,66 @@ func _ready() -> void:
 	_ghost_root.name = "GhostPreview"
 	add_child(_ghost_root)
 	_init_visual_materials()
+	_build_selection_ring()
 	_idle_countdown = _rng.randf_range(2.5, 4.0)
 	_build_tiles()
-	_build_frame()
+
+
+func _build_selection_ring() -> void:
+	_selection_ring = MeshInstance3D.new()
+	_selection_ring.name = "WindSelection"
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.37
+	ring.outer_radius = 0.47
+	ring.rings = 48
+	ring.ring_segments = 5
+	_selection_ring.mesh = ring
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.38, 1.0, 0.82, 0.95)
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.emission_enabled = true
+	material.emission = Color(0.35, 1.0, 0.78, 1.0)
+	material.emission_energy_multiplier = 1.0
+	_selection_ring.material_override = material
+	_selection_ring.scale = Vector3(1.0, 0.3, 1.0)
+	_selection_ring.visible = false
+	_selection_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_selection_ring)
+
+
+func set_wind_selection(cell: Vector2i) -> void:
+	if _selection_ring == null:
+		return
+	clear_wind_selection()
+	_selected_cell = cell
+	var tile: GridTile = tiles.get(cell) as GridTile
+	if tile != null:
+		tile.set_merge_highlight(true)
+	_selection_ring.position = cell_to_world(cell)
+	_selection_ring.position.y = TILE_TOP_Y + 0.055
+	_selection_ring.visible = true
+	if _selection_tween != null:
+		_selection_tween.kill()
+	_selection_ring.scale = Vector3(1.0, 0.3, 1.0)
+	_selection_tween = create_tween().set_loops()
+	_selection_tween.tween_property(_selection_ring, "scale", Vector3(1.1, 0.36, 1.1), 0.55) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_selection_tween.tween_property(_selection_ring, "scale", Vector3(1.0, 0.3, 1.0), 0.55) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+func clear_wind_selection() -> void:
+	if _selection_tween != null:
+		_selection_tween.kill()
+		_selection_tween = null
+	if _selection_ring != null:
+		_selection_ring.visible = false
+	if _selected_cell.x >= 0:
+		var tile: GridTile = tiles.get(_selected_cell) as GridTile
+		if tile != null:
+			tile.set_merge_highlight(false)
+	_selected_cell = Vector2i(-1, -1)
 
 
 func build_grid(new_size: int) -> void:
@@ -56,12 +116,12 @@ func build_grid(new_size: int) -> void:
 		return
 	clear_board()
 	clear_preview()
+	clear_wind_selection()
 	for tile: GridTile in tiles.values():
 		tile.queue_free()
 	tiles.clear()
 	grid_size = new_size
 	_build_tiles()
-	_build_frame()
 
 
 func apply_calibration(scale_value: float) -> void:
@@ -71,6 +131,7 @@ func apply_calibration(scale_value: float) -> void:
 func apply_tile_theme(top_color: Color, base_color: Color) -> void:
 	for tile: GridTile in tiles.values():
 		tile.apply_theme(top_color, base_color)
+	call_deferred("_reapply_tile_theme", top_color, base_color)
 	if _frame_material != null:
 		_frame_material.albedo_color = Color(
 			top_color.r * 0.45 + 0.55,
@@ -78,6 +139,11 @@ func apply_tile_theme(top_color: Color, base_color: Color) -> void:
 			top_color.b * 0.45 + 0.55,
 			0.55
 		)
+
+
+func _reapply_tile_theme(top_color: Color, base_color: Color) -> void:
+	for tile: GridTile in tiles.values():
+		tile.apply_theme(top_color, base_color)
 
 
 func _init_visual_materials() -> void:
@@ -178,7 +244,7 @@ func animate_shift(moved: Array) -> void:
 			_shadows.erase(from)
 			_shadows[to] = shadow
 			var shadow_target: Vector3 = cell_to_world(to)
-			shadow_target.y = TILE_TOP_Y + 0.006
+			shadow_target.y = TILE_TOP_Y + 0.014
 			var shadow_tween: Tween = create_tween()
 			shadow_tween.tween_property(shadow, "position", shadow_target, 0.18) \
 				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
@@ -466,7 +532,7 @@ func _spawn_shadow(cell: Vector2i) -> void:
 	shadow.mesh = plane
 	shadow.material_override = _shadow_material
 	shadow.position = cell_to_world(cell)
-	shadow.position.y = TILE_TOP_Y + 0.006
+	shadow.position.y = TILE_TOP_Y + 0.014
 	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(shadow)
 	_shadows[cell] = shadow

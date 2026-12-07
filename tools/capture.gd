@@ -21,6 +21,9 @@ func _run() -> void:
 	await create_timer(0.35).timeout
 	await _populate_demo_board()
 	await create_timer(2.2).timeout
+	var view: GridView = _scene.get_node("GameView/SubViewport/GridView") as GridView
+	view.set_input_enabled(false)
+	view.clear_preview()
 	await RenderingServer.frame_post_draw
 	var image: Image = root.get_texture().get_image()
 	var path: String = "res://screenshot.png"
@@ -64,8 +67,13 @@ func _populate_demo_board() -> void:
 	gm.undo_state_changed.emit(true)
 	gm.hold_used = false
 	gm.hold_tier = 3
+	gm.logic.cell_modifiers.clear()
+	view.clear_modifiers()
 	gm.logic.set_modifier(Vector2i(2, 4), GridLogic.CellModifier.BONUS)
 	view.set_cell_modifier(Vector2i(2, 4), GridLogic.CellModifier.BONUS)
 	gm.hold_changed.emit(3, true)
 	gm.logic.boost_charge = 100
+	gm.selected_cell = Vector2i(2, 2)
+	view.set_wind_selection(Vector2i(2, 2))
+	gm.wind_selection_changed.emit(true)
 	gm.boost_changed.emit(100, true, false)

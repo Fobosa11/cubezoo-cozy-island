@@ -47,7 +47,7 @@ func _run() -> void:
 		gm.logic.set_modifier(Vector2i(0, 0), GridLogic.CellModifier.BONUS)
 		view.set_cell_modifier(Vector2i(0, 0), GridLogic.CellModifier.BONUS)
 		gm.logic.boost_charge = 100
-		gm.boost_changed.emit(100, true, false)
+		gm.boost_changed.emit(100, false, false)
 		gm.queue_changed.emit(1, 2)
 		gm.score_changed.emit(0, 0)
 		gm.level_progress_changed.emit(level_number, 0, config.target_score, 0, false)

@@ -11,6 +11,7 @@ signal tile_unhovered(cell: Vector2i)
 @onready var area: Area3D = $ClickArea
 @onready var base: MeshInstance3D = $Base
 @onready var grass: MeshInstance3D = $Grass
+@onready var cell_top: MeshInstance3D = $CellTop
 @onready var merge_ring: MeshInstance3D = $MergeRing
 @onready var merge_glow: MeshInstance3D = $MergeGlow
 @onready var hover_glow: MeshInstance3D = $HoverGlow
@@ -25,6 +26,8 @@ var input_enabled: bool = true
 var _hovered: bool = false
 var _merge_highlight: bool = false
 var _bonus_tween: Tween
+var _cap_material: StandardMaterial3D
+var _top_color: Color = Color("#86D68E")
 var modifier: int = 0
 
 
@@ -45,6 +48,12 @@ func apply_theme(top_color: Color, base_color: Color) -> void:
 	top_material.albedo_color = top_color
 	top_material.roughness = 0.92
 	grass.material_override = top_material
+	var cap_material := StandardMaterial3D.new()
+	cap_material.albedo_color = top_color
+	cap_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_cap_material = cap_material
+	_top_color = top_color
+	cell_top.material_override = cap_material
 	var base_material := StandardMaterial3D.new()
 	base_material.albedo_color = base_color
 	base_material.roughness = 1.0
@@ -65,19 +74,20 @@ func set_merge_highlight(enabled: bool) -> void:
 
 func set_modifier(value: int) -> void:
 	modifier = value
-	bonus_glow.visible = modifier == GridLogic.CellModifier.BONUS
+	bonus_glow.visible = false
 	ice_rim.visible = modifier == GridLogic.CellModifier.ICE
+	if _cap_material != null:
+		match modifier:
+			GridLogic.CellModifier.BONUS:
+				_cap_material.albedo_color = Color("#F28AB6")
+			GridLogic.CellModifier.ICE:
+				_cap_material.albedo_color = Color("#BFEAF7")
+			_:
+				_cap_material.albedo_color = _top_color
 	if _bonus_tween != null:
 		_bonus_tween.kill()
 		_bonus_tween = null
-	bonus_petal.visible = modifier == GridLogic.CellModifier.BONUS
-	if bonus_petal.visible:
-		bonus_petal.position.y = 0.24
-		_bonus_tween = create_tween().set_loops()
-		_bonus_tween.tween_property(bonus_petal, "position:y", 0.34, 0.9) \
-			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-		_bonus_tween.tween_property(bonus_petal, "position:y", 0.24, 0.9) \
-			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	bonus_petal.visible = false
 
 
 func set_input_enabled(enabled: bool) -> void:
