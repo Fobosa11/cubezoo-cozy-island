@@ -5,7 +5,8 @@ extends CanvasLayer
 
 signal undo_requested
 signal hold_requested
-signal island_requested
+signal next_level_requested
+signal reset_progress_requested
 
 const ANIMAL_SCENE: PackedScene = preload("res://scenes/animal.tscn")
 
@@ -30,6 +31,18 @@ var _hint_label: Label
 var _score_panel: PanelContainer
 var _score_label: Label
 var _score_tween: Tween
+var _level_label: Label
+var _season_label: Label
+var _progress_bar: ProgressBar
+var _progress_text: Label
+var _next_level_button: Button
+var _reset_button: Button
+var _reset_dialog: ConfirmationDialog
+var _current_config: LevelConfig
+var _level_score: int = 0
+var _level_target: int = 0
+var _total_score: int = 0
+var _can_advance: bool = false
 var _displayed_score: float = 0.0
 var _score_flash_tween: Tween
 var _score_delta_label: Label
@@ -48,7 +61,6 @@ var _undo_available: bool = false
 var _state: int = 0
 var _input_locked: bool = false
 
-var _island_button: Button
 var _hold_button: Button
 var _hold_name: Label
 var _hold_status: Label
@@ -63,9 +75,13 @@ var _reset_title: Label
 var _reset_subtitle: Label
 var _reset_bonus: Label
 
+var _fx_sprite: Sprite2D
+var _fx_tween: Tween
+
 
 func _ready() -> void:
 	layer = 10
+	_build_effect_sprite()
 	_build_ui()
 
 
@@ -98,8 +114,43 @@ func set_queue(current_tier: int, next_tier: int) -> void:
 		_next_tier_label.text = ""
 
 
+func set_level(config: LevelConfig) -> void:
+	if config == null:
+		return
+	_current_config = config
+	if _level_label != null:
+		_level_label.text = "УРОВЕНЬ %d • %s" % [config.level, config.location]
+		_season_label.text = "%s · %d×%d" % [config.season, config.grid_size, config.grid_size]
+	if _next_level_button != null:
+		_next_level_button.visible = false
+
+
+func set_level_progress(level: int, level_score: int, target: int, total: int,
+		can_advance: bool) -> void:
+	_level_score = level_score
+	_level_target = target
+	_total_score = total
+	_can_advance = can_advance
+	if _progress_bar == null:
+		return
+	if target <= 0:
+		_progress_bar.max_value = 1.0
+		_progress_bar.value = 1.0
+		_progress_text.text = "∞"
+	else:
+		_progress_bar.max_value = float(target)
+		_progress_bar.value = clampf(float(level_score), 0.0, float(target))
+		_progress_text.text = "%s / %s" % [_format_number(level_score), _format_number(target)]
+	if _next_level_button != null:
+		_next_level_button.visible = can_advance and level < 8
+	if _level_label != null and _current_config != null:
+		_level_label.text = "УРОВЕНЬ %d • %s" % [level, _current_config.location]
+
+
 func set_state(new_state: int) -> void:
 	_state = new_state
+	if _next_level_button != null and new_state != 0:
+		_next_level_button.visible = false
 	if _input_locked:
 		_update_undo_button()
 		_update_hold_button()
@@ -131,19 +182,6 @@ func set_hold(held_tier: int, can_use: bool) -> void:
 	_update_hold_button()
 
 
-func set_explore_state(exploring: bool) -> void:
-	_input_locked = exploring
-	if exploring:
-		_hint_label.text = "Осмотр острова · свайп и зум"
-		_island_button.text = "▶  К ИГРЕ"
-		_current_card.modulate = Color(1, 1, 1, 0.6)
-	else:
-		_island_button.text = "◉  ОСТРОВ"
-		set_state(_state)
-	_update_undo_button()
-	_update_hold_button()
-
-
 func show_combo(cascade_index: int, multiplier: float, points: int, _group_size: int) -> void:
 	if cascade_index <= 0:
 		return
@@ -163,11 +201,24 @@ func show_combo(cascade_index: int, multiplier: float, points: int, _group_size:
 	_combo_tween.tween_interval(0.52)
 	_combo_tween.tween_property(_combo_label, "modulate:a", 0.0, 0.25)
 	_combo_tween.tween_callback(func() -> void: _combo_label.visible = false)
+	_play_effect("02-plasma" if cascade_index >= 2 else "05-fire")
 
 
 func show_soft_reset(animal_count: int, bonus: int) -> void:
+	_play_effect("04-light")
 	_reset_title.text = "ПОЛЕ ЗАПОЛНЕНО!"
 	_reset_subtitle.text = "%d зверьков улетают в небо" % animal_count
+	_reset_bonus.text = "+%s уюта" % _format_number(bonus)
+	_reset_overlay.visible = true
+	_reset_overlay.modulate = Color(1, 1, 1, 0)
+	var tween: Tween = create_tween()
+	tween.tween_property(_reset_overlay, "modulate:a", 1.0, 0.18)
+
+
+func show_level_transition(next_level: int, bonus: int, animal_count: int) -> void:
+	_play_effect(_season_effect())
+	_reset_title.text = "УРОВЕНЬ %d" % next_level
+	_reset_subtitle.text = "%d зверьков улетают · новый пейзаж" % animal_count
 	_reset_bonus.text = "+%s уюта" % _format_number(bonus)
 	_reset_overlay.visible = true
 	_reset_overlay.modulate = Color(1, 1, 1, 0)
@@ -184,6 +235,59 @@ func hide_soft_reset() -> void:
 		_reset_overlay.visible = false
 		_reset_overlay.modulate = Color.WHITE
 	)
+
+
+func _build_effect_sprite() -> void:
+	_fx_sprite = Sprite2D.new()
+	_fx_sprite.name = "EffectBurst"
+	_fx_sprite.centered = true
+	_fx_sprite.visible = false
+	_fx_sprite.z_index = -1
+	_fx_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_fx_sprite.position = Vector2(360, 545)
+	add_child(_fx_sprite)
+
+
+func _play_effect(effect_id: String) -> void:
+	var path: String = "res://assets/effects/%s.png" % effect_id
+	if not ResourceLoader.exists(path):
+		return
+	var texture: Texture2D = load(path) as Texture2D
+	if texture == null:
+		return
+	if _fx_tween != null:
+		_fx_tween.kill()
+	_fx_sprite.texture = texture
+	_fx_sprite.hframes = 12
+	_fx_sprite.vframes = 1
+	_fx_sprite.frame = 0
+	_fx_sprite.scale = Vector2(2.2, 2.2)
+	_fx_sprite.modulate = Color(1, 1, 1, 0.95)
+	_fx_sprite.visible = true
+	_fx_tween = create_tween()
+	_fx_tween.tween_method(_set_effect_frame, 0.0, 11.0, 0.42)
+	_fx_tween.parallel().tween_property(_fx_sprite, "scale", Vector2(5.0, 5.0), 0.42) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_fx_tween.tween_property(_fx_sprite, "modulate:a", 0.0, 0.22)
+	_fx_tween.tween_callback(func() -> void: _fx_sprite.visible = false)
+
+
+func _set_effect_frame(value: float) -> void:
+	_fx_sprite.frame = clampi(roundi(value), 0, 11)
+
+
+func _season_effect() -> String:
+	if _current_config == null:
+		return "04-light"
+	match _current_config.season:
+		"ЗИМА":
+			return "08-ice"
+		"ОСЕНЬ":
+			return "05-fire"
+		"САКУРА":
+			return "01-soap"
+		_:
+			return "04-light"
 
 
 # --------------------------------------------------------------------------
@@ -249,47 +353,78 @@ func _build_ui() -> void:
 
 func _build_header() -> Control:
 	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 12)
+	header.add_theme_constant_override("separation", 10)
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var title_box := VBoxContainer.new()
-	title_box.add_theme_constant_override("separation", -4)
+	title_box.add_theme_constant_override("separation", -1)
 	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	header.add_child(title_box)
+	var left_panel := PanelContainer.new()
+	left_panel.add_theme_stylebox_override("panel", _panel_style(Color(1, 0.965, 0.89, 0.84), 20, true))
+	left_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left_panel.add_child(title_box)
+	header.add_child(left_panel)
 
-	var title := _make_label("CUBEZOO", 39, CREAM, true)
-	title.add_theme_color_override("font_outline_color", INK)
-	title.add_theme_constant_override("outline_size", 9)
+	var title := _make_label("CUBEZOO", 34, GREEN_DARK, true)
+	title.add_theme_color_override("font_outline_color", Color(1, 0.96, 0.88, 0.9))
+	title.add_theme_constant_override("outline_size", 5)
 	title.add_theme_color_override("font_shadow_color", Color(0.08, 0.19, 0.16, 0.45))
 	title.add_theme_constant_override("shadow_offset_x", 0)
 	title.add_theme_constant_override("shadow_offset_y", 4)
 	title_box.add_child(title)
 
-	var subtitle := _make_label("COZY ISLAND  •  5 × 5", 13, INK, true)
-	subtitle.add_theme_color_override("font_outline_color", Color(1, 0.96, 0.88, 0.7))
-	subtitle.add_theme_constant_override("outline_size", 3)
-	title_box.add_child(subtitle)
+	_level_label = _make_label("УРОВЕНЬ 1 • ЯПОНИЯ", 15, INK, true)
+	_level_label.add_theme_color_override("font_outline_color", Color(1, 0.96, 0.88, 0.8))
+	_level_label.add_theme_constant_override("outline_size", 3)
+	title_box.add_child(_level_label)
 
-	_island_button = Button.new()
-	_island_button.text = "◉  ОСТРОВ"
-	_island_button.custom_minimum_size = Vector2(126, 36)
-	_island_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_island_button.focus_mode = Control.FOCUS_NONE
-	_island_button.add_theme_font_size_override("font_size", 14)
-	_island_button.add_theme_color_override("font_color", INK)
-	_island_button.add_theme_color_override("font_hover_color", INK)
-	_island_button.add_theme_color_override("font_pressed_color", CREAM)
-	_island_button.add_theme_stylebox_override("normal", _compact_button_style(Color(1, 0.97, 0.9, 0.88), Color(0.16, 0.38, 0.31, 0.25)))
-	_island_button.add_theme_stylebox_override("hover", _compact_button_style(CREAM, GREEN))
-	_island_button.add_theme_stylebox_override("pressed", _compact_button_style(GREEN_DARK, GREEN_DARK))
-	_island_button.pressed.connect(func() -> void: island_requested.emit())
-	title_box.add_child(_island_button)
+	_season_label = _make_label("ЛЕТО · 5×5", 12, INK_SOFT, true)
+	_season_label.add_theme_color_override("font_outline_color", Color(1, 0.96, 0.88, 0.7))
+	_season_label.add_theme_constant_override("outline_size", 2)
+	title_box.add_child(_season_label)
+
+	_progress_bar = ProgressBar.new()
+	_progress_bar.custom_minimum_size = Vector2(258, 14)
+	_progress_bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_progress_bar.show_percentage = false
+	_progress_bar.max_value = 1.0
+	_progress_bar.value = 0.0
+	_progress_bar.add_theme_stylebox_override("background", _progress_style(Color(0.16, 0.23, 0.20, 0.55)))
+	_progress_bar.add_theme_stylebox_override("fill", _progress_style(GOLD))
+	title_box.add_child(_progress_bar)
+
+	_progress_text = _make_label("0 / 2 500", 11, INK, true)
+	_progress_text.add_theme_color_override("font_outline_color", Color(1, 0.96, 0.88, 0.9))
+	_progress_text.add_theme_constant_override("outline_size", 3)
+	title_box.add_child(_progress_text)
+
+	_next_level_button = Button.new()
+	_next_level_button.text = "СЛЕДУЮЩИЙ УРОВЕНЬ  →"
+	_next_level_button.custom_minimum_size = Vector2(218, 32)
+	_next_level_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_next_level_button.focus_mode = Control.FOCUS_NONE
+	_next_level_button.visible = false
+	_next_level_button.add_theme_font_size_override("font_size", 13)
+	_next_level_button.add_theme_color_override("font_color", CREAM)
+	_next_level_button.add_theme_color_override("font_hover_color", CREAM)
+	_next_level_button.add_theme_stylebox_override("normal", _button_style(GREEN, GREEN_DARK))
+	_next_level_button.add_theme_stylebox_override("hover", _button_style(GREEN.lightened(0.08), GREEN_DARK))
+	_next_level_button.add_theme_stylebox_override("pressed", _button_style(GREEN_DARK, GREEN_DARK))
+	_next_level_button.pressed.connect(func() -> void: next_level_requested.emit())
+	title_box.add_child(_next_level_button)
+
+	var right_column := VBoxContainer.new()
+	right_column.add_theme_constant_override("separation", 6)
+	right_column.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	right_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(right_column)
 
 	_score_panel = PanelContainer.new()
 	_score_panel.add_theme_stylebox_override("panel", _panel_style(CREAM, 20, true))
 	_score_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	header.add_child(_score_panel)
+	right_column.add_child(_score_panel)
 
 	var score_box := VBoxContainer.new()
 	score_box.add_theme_constant_override("separation", -3)
@@ -300,15 +435,52 @@ func _build_header() -> Control:
 	score_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	score_box.add_child(score_caption)
 
-	_score_label = _make_label("0", 34, INK, true)
+	_score_label = _make_label("0", 32, INK, true)
 	_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	score_box.add_child(_score_label)
 
-	_score_delta_label = _make_label("", 17, GREEN_DARK, true)
+	_score_delta_label = _make_label("", 16, GREEN_DARK, true)
 	_score_delta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_score_delta_label.modulate = Color(1, 1, 1, 0)
 	score_box.add_child(_score_delta_label)
+
+	_reset_button = Button.new()
+	_reset_button.text = "↺  СБРОС"
+	_reset_button.custom_minimum_size = Vector2(96, 26)
+	_reset_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_reset_button.focus_mode = Control.FOCUS_NONE
+	_reset_button.add_theme_font_size_override("font_size", 11)
+	_reset_button.add_theme_color_override("font_color", INK_SOFT)
+	_reset_button.add_theme_color_override("font_hover_color", INK)
+	_reset_button.add_theme_stylebox_override("normal", _compact_button_style(Color(1, 0.97, 0.9, 0.72), Color(0.16, 0.38, 0.31, 0.18)))
+	_reset_button.add_theme_stylebox_override("hover", _compact_button_style(CREAM, GREEN))
+	_reset_button.add_theme_stylebox_override("pressed", _compact_button_style(GOLD, GREEN_DARK))
+	_reset_button.pressed.connect(_open_reset_confirmation)
+	right_column.add_child(_reset_button)
+
+	_reset_dialog = ConfirmationDialog.new()
+	_reset_dialog.title = "Сбросить прогресс?"
+	_reset_dialog.dialog_text = "Начать игру заново с уровня 1?\nВесь текущий прогресс будет удалён."
+	_reset_dialog.ok_button_text = "Сбросить"
+	_reset_dialog.confirmed.connect(func() -> void: reset_progress_requested.emit())
+	add_child(_reset_dialog)
+
 	return header
+
+
+func _open_reset_confirmation() -> void:
+	if _reset_dialog != null:
+		_reset_dialog.popup_centered(Vector2i(340, 180))
+
+
+func _progress_style(color: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.corner_radius_top_left = 7
+	style.corner_radius_top_right = 7
+	style.corner_radius_bottom_left = 7
+	style.corner_radius_bottom_right = 7
+	return style
 
 
 func _build_dock() -> void:

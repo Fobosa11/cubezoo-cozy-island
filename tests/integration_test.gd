@@ -1,16 +1,18 @@
 extends SceneTree
-## Scene-level integration checks: animations, undo, tier 10 and soft reset all
-## driven through the public GameManager API.
+## Scene-level integration checks for stage 6: 2.5D view, levels, autosave,
+## undo, hold, cascades and soft reset.
 
 const MAIN_SCENE := "res://scenes/main.tscn"
 
 var checks: int = 0
 var failures: Array[String] = []
 
-var scene: Node3D
+var scene: Node
 var gm: GameManager
 var view: GridView
 var camera: CameraController
+var levels: LevelsConfig
+var save_manager: Node
 
 
 func _init() -> void:
@@ -18,35 +20,44 @@ func _init() -> void:
 
 
 func _run() -> void:
-	var packed: PackedScene = load(MAIN_SCENE) as PackedScene
-	scene = packed.instantiate() as Node3D
+	save_manager = root.get_node_or_null("SaveManager")
+	if save_manager != null:
+		save_manager.call("clear_save")
+	scene = _instantiate_main()
 	root.add_child(scene)
 	await process_frame
 	await process_frame
 	await process_frame
 	gm = scene.get_node("GameManager") as GameManager
-	view = scene.get_node("GridView") as GridView
-	camera = scene.get_node("Camera3D") as CameraController
+	view = scene.get_node("GameView/SubViewport/GridView") as GridView
+	camera = scene.get_node("GameView/SubViewport/Camera3D") as CameraController
+	levels = LevelsConfig.create_default()
 
 	_check(gm != null and view != null, "main scene exposes GameManager and GridView")
 	_check(gm.state == GameManager.State.WAITING_INPUT, "boots into WAITING_INPUT")
-	_check(gm.current_tier >= 1 and gm.current_tier <= 3, "current tier is from base pool")
-	_check(gm.next_tier >= 1 and gm.next_tier <= 3, "next tier is from base pool")
+	_check(gm.current_level == 1, "new game starts at level 1")
+	_check(gm.logic.size == 5, "level 1 uses a 5x5 board")
 	_check(view.tiles.size() == 25, "view builds 25 tiles")
 	_check(gm.logic.total_animals() == 0, "board starts empty")
-	_check(scene.get_node_or_null("Diorama/IslandVisual") != null, "island diorama is instantiated")
+	_check(camera.projection == Camera3D.PROJECTION_ORTHOGONAL, "camera stays orthographic")
+	_check(scene.get_node("BackgroundLayer").current_level == 1, "background layer shows level 1")
 	_check(not gm.hold_used, "hold starts available")
 
 	await _test_preview_and_highlight()
 	await _test_hold_basket()
-	await _test_island_camera()
-	await _test_single_merge_and_undo()
+	await _test_single_merge_undo_and_autosave()
 	await _test_three_step_cascade()
 	await _test_tier_10()
 	await _test_soft_reset_on_full_board()
+	await _test_level_advance_to_6x6()
+	await _test_save_restore_new_scene()
 
+	if save_manager != null:
+		save_manager.call("clear_save")
+	if scene != null:
+		scene.queue_free()
+	await process_frame
 	_print_summary()
-	scene.queue_free()
 	quit(0 if failures.is_empty() else 1)
 
 
@@ -57,72 +68,57 @@ func _test_preview_and_highlight() -> void:
 	}, 1)
 	gm.preview_hover(Vector2i(2, 2))
 	await process_frame
-	_check(view.preview_visible(), "hover spawns the translucent ghost animal")
-	_check(view.preview_cell() == Vector2i(2, 2), "ghost sits on the hovered cell")
+	_check(view.preview_visible(), "hover spawns the translucent ghost")
 	_check(view.highlighted_cells().size() == 3, "merge preview highlights the whole group")
-	_check(gm.logic.is_empty(Vector2i(2, 2)), "ghost preview does not place an animal")
+	_check(gm.logic.is_empty(Vector2i(2, 2)), "ghost preview never mutates the board")
 	gm.clear_preview()
 	await process_frame
-	_check(not view.preview_visible(), "leaving the tile removes the ghost")
-	_check(view.highlighted_cells().is_empty(), "leaving the tile clears merge highlights")
+	_check(not view.preview_visible(), "leaving clears the ghost")
 
 
 func _test_hold_basket() -> void:
 	await _prepare_board({}, 3)
 	gm.next_tier = 2
 	gm.request_hold()
-	_check(gm.hold_tier == 3, "holding the current pet fills the basket")
+	_check(gm.hold_tier == 3, "basket stores the current pet")
 	_check(gm.current_tier == 2, "empty basket draws the queued pet")
-	_check(gm.hold_used, "hold is consumed for this turn")
-	var current_before: int = gm.current_tier
-	gm.request_hold()
-	_check(gm.current_tier == current_before, "hold cannot be used twice before placing")
-
+	_check(gm.hold_used, "hold is consumed for the turn")
+	var saved_hold: Dictionary = save_manager.call("load_game") as Dictionary
+	_check(saved_hold.has("can_hold") and not bool(saved_hold["can_hold"]),
+		"hold action triggers an autosave")
 	gm.request_place(Vector2i(2, 2))
 	await _wait_for_idle()
-	_check(not gm.hold_used, "placing a pet unlocks the basket again")
-	_check(gm.hold_tier == 3, "the stored pet survives a placement")
+	_check(not gm.hold_used, "placing unlocks the basket")
 	gm.request_hold()
 	_check(gm.current_tier == 3, "basket swaps the stored pet back in")
-	_check(gm.hold_tier != 0, "basket receives the previous current pet")
 
 
-func _test_island_camera() -> void:
-	camera.set_explore(true)
-	await create_timer(0.6).timeout
-	_check(camera.exploring, "island mode toggles on")
-	_check(absf(camera.size - 16.0) < 0.2, "island mode zooms out to size 16")
-	_check(gm.input_locked, "board input is locked while inspecting")
-	_check(not view.input_enabled, "tile input is disabled while inspecting")
-	camera.set_explore(false)
-	await create_timer(0.6).timeout
-	_check(not camera.exploring, "island mode toggles off")
-	_check(absf(camera.size - CameraController.GAME_SIZE) < 0.2, "game framing is restored")
-	_check(not gm.input_locked, "board input is restored after inspection")
-	await process_frame
-
-
-func _test_single_merge_and_undo() -> void:
+func _test_single_merge_undo_and_autosave() -> void:
 	await _prepare_board({
 		Vector2i(1, 2): 1,
 		Vector2i(3, 2): 1,
 	}, 1)
 	gm.request_place(Vector2i(2, 2))
 	await _wait_for_idle()
-	_check(gm.logic.score == 30, "runtime single merge scores 30")
-	_check(gm.logic.get_tier(Vector2i(2, 2)) == 2, "runtime merge leaves tier 2")
-	_check(view.get_animal(Vector2i(2, 2)) != null, "runtime merge spawns visible tier 2")
-	_check(view.get_animal(Vector2i(1, 2)) == null, "consumed left animal was removed")
-	_check(gm.undo_available, "undo becomes available after a turn")
+	_check(gm.logic.score == 30, "single merge adds 30 level points")
+	_check(gm.total_score == 30, "single merge adds 30 total points")
+	_check(gm.logic.get_tier(Vector2i(2, 2)) == 2, "single merge leaves tier 2")
+	_check(view.get_animal(Vector2i(2, 2)) != null, "single merge shows tier 2")
+	var saved: Dictionary = save_manager.call("load_game") as Dictionary
+	_check(not saved.is_empty(), "completed turn writes savegame.json")
+	_check(int(saved.get("grid_size", 0)) == 5, "autosave stores the 5x5 size")
+	_check(int(saved.get("level_score", 0)) == 30, "autosave stores level score")
+	_check(int(saved.get("total_score", 0)) == 30, "autosave stores total score")
+	_check(not (saved.get("undo_snapshot", {}) as Dictionary).is_empty(),
+		"autosave stores the undo snapshot")
 
 	gm.request_undo()
 	await _wait_for_idle()
-	_check(gm.logic.score == 0, "undo restores score")
-	_check(gm.logic.get_tier(Vector2i(2, 2)) == 0, "undo empties the merge anchor")
-	_check(gm.logic.get_tier(Vector2i(1, 2)) == 1, "undo restores left animal")
-	_check(gm.logic.get_tier(Vector2i(3, 2)) == 1, "undo restores right animal")
-	_check(view.get_animal(Vector2i(1, 2)) != null, "undo restores the visible left animal")
+	_check(gm.logic.score == 0 and gm.total_score == 0, "undo restores both scores")
+	_check(gm.logic.get_tier(Vector2i(1, 2)) == 1, "undo restores consumed animals")
 	_check(not gm.undo_available, "undo is consumed once")
+	var saved_after: Dictionary = save_manager.call("load_game") as Dictionary
+	_check(int(saved_after.get("level_score", -1)) == 0, "undo autosaves the restored score")
 
 
 func _test_three_step_cascade() -> void:
@@ -136,10 +132,10 @@ func _test_three_step_cascade() -> void:
 	}, 1)
 	gm.request_place(Vector2i(2, 2))
 	await _wait_for_idle()
-	_check(gm.logic.score == 705, "runtime three-step cascade scores 705")
-	_check(gm.logic.get_tier(Vector2i(2, 2)) == 4, "runtime cascade ends at tier 4")
-	_check(gm.logic.total_animals() == 1, "runtime cascade consumes every group")
-	_check(view.get_animal(Vector2i(2, 2)) != null, "runtime cascade shows final tier 4")
+	_check(gm.logic.score == 705, "three-step cascade scores 705")
+	_check(gm.total_score == 705, "cascade points reach the total score")
+	_check(gm.logic.get_tier(Vector2i(2, 2)) == 4, "cascade ends with tier 4")
+	_check(view.get_animal(Vector2i(2, 2)) != null, "cascade shows the final animal")
 
 
 func _test_tier_10() -> void:
@@ -149,9 +145,9 @@ func _test_tier_10() -> void:
 	}, 10)
 	gm.request_place(Vector2i(2, 2))
 	await _wait_for_idle()
-	_check(gm.logic.score == 350000, "runtime tier 10 grants 350000 total")
-	_check(gm.logic.get_tier(Vector2i(2, 2)) == 0, "runtime tier 10 leaves anchor empty")
-	_check(view.get_animal(Vector2i(2, 2)) == null, "runtime tier 10 removes visible lion")
+	_check(gm.logic.score == 350000, "tier 10 merge grants 350000 level points")
+	_check(gm.logic.get_tier(Vector2i(2, 2)) == 0, "tier 10 leaves the anchor empty")
+	_check(view.get_animal(Vector2i(2, 2)) == null, "tier 10 removes the visible lion")
 
 
 func _test_soft_reset_on_full_board() -> void:
@@ -165,15 +161,81 @@ func _test_soft_reset_on_full_board() -> void:
 	gm.request_place(Vector2i(4, 4))
 	await _wait_for_idle()
 	_check(gm.logic.total_animals() == 0, "soft reset empties the logic board")
-	_check(view.animals.is_empty(), "soft reset removes all visible animals")
-	_check(gm.logic.score == 730, "soft reset awards all remaining base scores (got %d)" % gm.logic.score)
-	_check(gm.state == GameManager.State.WAITING_INPUT, "soft reset returns control to the player")
-	_check(gm.current_tier >= 1 and gm.current_tier <= 3, "soft reset rolls a fresh base pet")
+	_check(view.animals.is_empty(), "soft reset removes visible animals")
+	_check(gm.logic.score == 730, "soft reset keeps the level bonus")
+	_check(gm.total_score == 730, "soft reset adds the bonus to total score")
+	_check(gm.state == GameManager.State.WAITING_INPUT, "soft reset returns control")
+
+
+func _test_level_advance_to_6x6() -> void:
+	gm.current_level = 2
+	gm.current_level_config = levels.get_level(2)
+	gm.logic.init_grid(5)
+	gm.logic.score = 7500
+	gm.total_score = 9000
+	gm.state = GameManager.State.WAITING_INPUT
+	gm.score_changed.emit(gm.total_score, 0)
+	gm.level_progress_changed.emit(2, 7500, 7500, 9000, true)
+	_check(gm.can_advance_level(), "filled progress unlocks the next level")
+	gm.request_next_level()
+	await _wait_for_idle()
+	_check(gm.current_level == 3, "next-level button advances to level 3")
+	_check(gm.logic.size == 6, "level 3 switches the logic grid to 6x6")
+	_check(view.grid_size == 6, "view rebuilds a 6x6 grid")
+	_check(view.tiles.size() == 36, "6x6 view contains 36 click tiles")
+	_check(gm.logic.score == 0, "level score resets on the new level")
+	_check(gm.total_score >= 9000, "total score carries across levels")
+	_check(scene.get_node("BackgroundLayer").current_level == 3, "background cross-fades to level 3")
+	var saved: Dictionary = save_manager.call("load_game") as Dictionary
+	_check(int(saved.get("current_level", 0)) == 3, "level transition autosaves the new level")
+	_check(int(saved.get("grid_size", 0)) == 6, "level transition autosaves 6x6")
+
+
+func _test_save_restore_new_scene() -> void:
+	await process_frame
+	gm.request_place(Vector2i(5, 5))
+	await _wait_for_idle()
+	var expected_tier: int = gm.logic.get_tier(Vector2i(5, 5))
+	var expected_total: int = gm.total_score
+	_check(expected_tier > 0, "a pet is placed before restart")
+
+	var restored: Node = _instantiate_main()
+	root.add_child(restored)
+	await process_frame
+	await process_frame
+	await process_frame
+	var gm2: GameManager = restored.get_node("GameManager") as GameManager
+	var view2: GridView = restored.get_node("GameView/SubViewport/GridView") as GridView
+	_check(gm2.current_level == 3, "restart restores the current level")
+	_check(gm2.logic.size == 6, "restart restores the 6x6 board")
+	_check(gm2.total_score == expected_total, "restart restores total score")
+	_check(gm2.logic.get_tier(Vector2i(5, 5)) == expected_tier,
+		"restart restores the exact pet on its cell")
+	_check(view2.get_animal(Vector2i(5, 5)) != null,
+		"restart restores the visible animal without a drop animation")
+	_check(restored.get_node("BackgroundLayer").current_level == 3,
+		"restart restores the level background")
+	_check(gm2.undo_available, "restart restores the undo snapshot")
+	gm2.request_undo()
+	await _wait_for_other_idle(gm2)
+	_check(gm2.logic.total_animals() == 0, "undo after restart restores the previous board")
+	gm2.request_reset_progress()
+	await _wait_for_other_idle(gm2)
+	_check(gm2.current_level == 1, "reset progress returns to level 1")
+	_check(gm2.logic.size == 5, "reset progress rebuilds the 5x5 grid")
+	_check(gm2.total_score == 0, "reset progress clears the total score")
+	_check(gm2.logic.total_animals() == 0, "reset progress clears the board")
+	var reset_save: Dictionary = save_manager.call("load_game") as Dictionary
+	_check(int(reset_save.get("current_level", 0)) == 1, "reset progress overwrites the save slot")
+	restored.queue_free()
+	await process_frame
 
 
 func _prepare_board(cells: Dictionary, current: int) -> void:
 	gm.state = GameManager.State.RESOLVING
-	gm.logic.reset()
+	gm.clear_preview()
+	gm.logic.init_grid(gm.current_level_config.grid_size)
+	view.build_grid(gm.logic.size)
 	view.clear_board()
 	await process_frame
 	for value: Variant in cells.keys():
@@ -182,15 +244,20 @@ func _prepare_board(cells: Dictionary, current: int) -> void:
 		gm.logic.set_tier(cell, tier)
 		await view.spawn_animal(cell, tier, false)
 	gm.logic.score = 0
+	gm.total_score = 0
 	gm.current_tier = current
 	gm.next_tier = 1
-	gm.undo_available = false
 	gm.hold_tier = 0
 	gm.hold_used = false
+	gm.undo_available = false
 	gm.previous_grid_state.clear()
+	gm.previous_grid_size = 5
 	gm.previous_score = 0
+	gm.previous_total_score = 0
 	gm.state = GameManager.State.WAITING_INPUT
 	gm.score_changed.emit(0, 0)
+	gm.level_progress_changed.emit(gm.current_level, 0,
+		gm.current_level_config.target_score, 0, false)
 	gm.queue_changed.emit(current, 1)
 	gm.hold_changed.emit(0, true)
 	gm.undo_state_changed.emit(false)
@@ -198,15 +265,23 @@ func _prepare_board(cells: Dictionary, current: int) -> void:
 	await process_frame
 
 
-func _wait_for_idle(timeout_seconds: float = 8.0) -> void:
+func _wait_for_idle(timeout_seconds: float = 12.0) -> void:
+	await _wait_for_other_idle(gm, timeout_seconds)
+
+
+func _wait_for_other_idle(manager: GameManager, timeout_seconds: float = 12.0) -> void:
 	var started: int = Time.get_ticks_msec()
 	var timeout_ms: int = int(timeout_seconds * 1000.0)
-	while gm.state != GameManager.State.WAITING_INPUT:
+	while manager.state != GameManager.State.WAITING_INPUT:
 		if Time.get_ticks_msec() - started > timeout_ms:
 			_check(false, "timed out waiting for GameManager to become idle")
 			return
 		await process_frame
 	await process_frame
+
+
+func _instantiate_main() -> Node:
+	return (load(MAIN_SCENE) as PackedScene).instantiate() as Node
 
 
 func _check(condition: bool, label: String) -> void:

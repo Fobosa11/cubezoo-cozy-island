@@ -1,24 +1,24 @@
 class_name GridTile
 extends Node3D
-## One grass tile with a generous Area3D click target and a small hover lift.
+## Transparent 3D hit target over the painted board. Only the glow/ring meshes
+## are visible; the ground itself lives in the background art.
 
 signal tile_pressed(cell: Vector2i)
 signal tile_released(cell: Vector2i)
 signal tile_hovered(cell: Vector2i)
 signal tile_unhovered(cell: Vector2i)
 
-@onready var grass: MeshInstance3D = $Grass
 @onready var area: Area3D = $ClickArea
+@onready var base: MeshInstance3D = $Base
+@onready var grass: MeshInstance3D = $Grass
 @onready var merge_ring: MeshInstance3D = $MergeRing
 @onready var merge_glow: MeshInstance3D = $MergeGlow
+@onready var hover_glow: MeshInstance3D = $HoverGlow
 
 var cell: Vector2i = Vector2i.ZERO
 var occupied: bool = false
 var input_enabled: bool = true
 
-var _grass_material: StandardMaterial3D
-var _hover_tween: Tween
-var _base_grass_y: float = -0.06
 var _hovered: bool = false
 var _merge_highlight: bool = false
 
@@ -27,11 +27,7 @@ func _ready() -> void:
 	area.input_event.connect(_on_area_input_event)
 	area.mouse_entered.connect(_on_mouse_entered)
 	area.mouse_exited.connect(_on_mouse_exited)
-	_base_grass_y = grass.position.y
-	var active: Material = grass.get_active_material(0)
-	if active is StandardMaterial3D:
-		_grass_material = (active as StandardMaterial3D).duplicate() as StandardMaterial3D
-		grass.material_override = _grass_material
+	_update_highlight()
 
 
 func setup(p_cell: Vector2i) -> void:
@@ -39,11 +35,22 @@ func setup(p_cell: Vector2i) -> void:
 	name = "Tile_%d_%d" % [cell.x, cell.y]
 
 
+func apply_theme(top_color: Color, base_color: Color) -> void:
+	var top_material := StandardMaterial3D.new()
+	top_material.albedo_color = top_color
+	top_material.roughness = 0.92
+	grass.material_override = top_material
+	var base_material := StandardMaterial3D.new()
+	base_material.albedo_color = base_color
+	base_material.roughness = 1.0
+	base.material_override = base_material
+
+
 func set_occupied(value: bool) -> void:
 	occupied = value
 	if occupied:
 		_hovered = false
-		_update_highlight()
+	_update_highlight()
 
 
 func set_merge_highlight(enabled: bool) -> void:
@@ -55,7 +62,7 @@ func set_input_enabled(enabled: bool) -> void:
 	input_enabled = enabled
 	if not enabled:
 		_hovered = false
-		_update_highlight()
+	_update_highlight()
 
 
 func _on_area_input_event(_camera: Camera3D, event: InputEvent, _event_position: Vector3,
@@ -83,7 +90,7 @@ func _on_area_input_event(_camera: Camera3D, event: InputEvent, _event_position:
 
 
 func _on_mouse_entered() -> void:
-	if occupied:
+	if occupied or not input_enabled:
 		return
 	_hovered = true
 	_update_highlight()
@@ -97,21 +104,6 @@ func _on_mouse_exited() -> void:
 
 
 func _update_highlight() -> void:
-	if merge_ring != null:
-		merge_ring.visible = _merge_highlight
-	if merge_glow != null:
-		merge_glow.visible = _merge_highlight
-	if _hover_tween != null:
-		_hover_tween.kill()
-	_hover_tween = create_tween().set_parallel(true)
-	var lift: float = 0.0
-	if _hovered and not _merge_highlight:
-		lift = 0.045
-	var target_y: float = _base_grass_y + lift
-	_hover_tween.tween_property(grass, "position:y", target_y, 0.12) \
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	if _grass_material != null:
-		_hover_tween.tween_property(_grass_material, "emission_energy_multiplier",
-			0.65 if _merge_highlight else (0.30 if _hovered else 0.0), 0.12)
-		_hover_tween.tween_property(_grass_material, "emission",
-			Color("#ffb35c") if _merge_highlight else Color("#bfff9a"), 0.12)
+	hover_glow.visible = _hovered and not _merge_highlight and input_enabled
+	merge_glow.visible = _merge_highlight
+	merge_ring.visible = _merge_highlight

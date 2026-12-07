@@ -1,4 +1,4 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://scripts/tile.gd" id="1_tile"]
 
@@ -18,14 +18,22 @@ size = Vector3(0.62, 0.12, 0.62)
 [sub_resource type="StandardMaterial3D" id="Mat_grass"]
 albedo_color = Color(0.52549, 0.839216, 0.556863, 1)
 roughness = 0.92
+
+[sub_resource type="BoxMesh" id="BoxMesh_hover"]
+size = Vector3(0.64, 0.008, 0.64)
+
+[sub_resource type="StandardMaterial3D" id="Mat_hover_glow"]
+albedo_color = Color(1, 0.980392, 0.858824, 0.17)
+transparency = 1
+shading_mode = 0
 emission_enabled = true
-emission = Color(0.741176, 1, 0.784314, 1)
-emission_energy_multiplier = 0.0
+emission = Color(1, 0.956863, 0.709804, 1)
+emission_energy_multiplier = 0.28
 
 [sub_resource type="BoxMesh" id="BoxMesh_glow"]
 size = Vector3(0.64, 0.012, 0.64)
 
-[sub_resource type="StandardMaterial3D" id="Mat_glow"]
+[sub_resource type="StandardMaterial3D" id="Mat_merge_glow"]
 albedo_color = Color(1, 0.545098, 0.211765, 0.3)
 transparency = 1
 shading_mode = 0
@@ -62,11 +70,18 @@ position = Vector3(0, -0.06, 0)
 mesh = SubResource("BoxMesh_grass")
 material_override = SubResource("Mat_grass")
 
-[node name="MergeGlow" type="MeshInstance3D" parent="."]
-position = Vector3(0, 0.006, 0)
+[node name="HoverGlow" type="MeshInstance3D" parent="."]
 visible = false
+position = Vector3(0, 0.004, 0)
+mesh = SubResource("BoxMesh_hover")
+material_override = SubResource("Mat_hover_glow")
+cast_shadow = 0
+
+[node name="MergeGlow" type="MeshInstance3D" parent="."]
+visible = false
+position = Vector3(0, 0.008, 0)
 mesh = SubResource("BoxMesh_glow")
-material_override = SubResource("Mat_glow")
+material_override = SubResource("Mat_merge_glow")
 cast_shadow = 0
 
 [node name="MergeRing" type="MeshInstance3D" parent="."]

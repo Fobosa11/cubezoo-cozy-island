@@ -8,7 +8,6 @@ signal cell_hover_ended
 
 const TILE_SCENE: PackedScene = preload("res://scenes/tile.tscn")
 const ANIMAL_SCENE: PackedScene = preload("res://scenes/animal.tscn")
-const BOARD_SIZE: int = 5
 const TILE_PITCH: float = 0.70
 const TILE_TOP_Y: float = 0.5
 
@@ -16,6 +15,7 @@ const TILE_TOP_Y: float = 0.5
 @onready var animals_root: Node3D = $Animals
 
 var tier_table: AnimalTierTable
+var grid_size: int = 5
 var tiles: Dictionary = {}
 var animals: Dictionary = {}
 var input_enabled: bool = true
@@ -42,6 +42,30 @@ func _ready() -> void:
 	_build_tiles()
 
 
+func build_grid(new_size: int) -> void:
+	## Rebuild the visible grid when a level changes its NxN size.
+	if new_size < GridLogic.MIN_SIZE or new_size > GridLogic.MAX_SIZE:
+		return
+	if new_size == grid_size and not tiles.is_empty():
+		return
+	clear_board()
+	clear_preview()
+	for tile: GridTile in tiles.values():
+		tile.queue_free()
+	tiles.clear()
+	grid_size = new_size
+	_build_tiles()
+
+
+func apply_calibration(scale_value: float) -> void:
+	scale = Vector3.ONE * scale_value
+
+
+func apply_tile_theme(top_color: Color, base_color: Color) -> void:
+	for tile: GridTile in tiles.values():
+		tile.apply_theme(top_color, base_color)
+
+
 func _process(delta: float) -> void:
 	if animals.is_empty():
 		_idle_countdown = _rng.randf_range(2.5, 4.0)
@@ -59,8 +83,8 @@ func _process(delta: float) -> void:
 
 
 func _build_tiles() -> void:
-	for y: int in BOARD_SIZE:
-		for x: int in BOARD_SIZE:
+	for y: int in grid_size:
+		for x: int in grid_size:
 			var cell := Vector2i(x, y)
 			var tile: GridTile = TILE_SCENE.instantiate() as GridTile
 			tiles_root.add_child(tile)
@@ -75,9 +99,9 @@ func _build_tiles() -> void:
 
 func cell_to_world(cell: Vector2i) -> Vector3:
 	return Vector3(
-		float(cell.x - (BOARD_SIZE - 1) * 0.5) * TILE_PITCH,
+		float(cell.x - (grid_size - 1) * 0.5) * TILE_PITCH,
 		TILE_TOP_Y,
-		float(cell.y - (BOARD_SIZE - 1) * 0.5) * TILE_PITCH
+		float(cell.y - (grid_size - 1) * 0.5) * TILE_PITCH
 	)
 
 
@@ -264,12 +288,12 @@ func play_merge_event(event: Dictionary) -> void:
 
 func rebuild_from_grid(grid: Dictionary) -> void:
 	clear_board()
-	for y: int in BOARD_SIZE:
-		for x: int in BOARD_SIZE:
+	for y: int in grid_size:
+		for x: int in grid_size:
 			var cell := Vector2i(x, y)
 			var tier: int = int(grid.get(cell, 0))
 			if tier > 0:
-				await spawn_animal(cell, tier, false)
+				spawn_animal(cell, tier, false)
 
 
 func clear_board() -> void:

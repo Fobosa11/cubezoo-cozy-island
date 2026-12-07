@@ -6,14 +6,20 @@ func _init() -> void:
 
 
 func _run() -> void:
-	var scene: Node3D = (load("res://scenes/main.tscn") as PackedScene).instantiate() as Node3D
+	var save_manager: Node = root.get_node_or_null("SaveManager")
+	if save_manager != null:
+		save_manager.call("clear_save")
+	var scene: Node = (load("res://scenes/main.tscn") as PackedScene).instantiate() as Node
 	root.add_child(scene)
 	await process_frame
 	await process_frame
 	await physics_frame
 	var gm: GameManager = scene.get_node("GameManager") as GameManager
-	var view: GridView = scene.get_node("GridView") as GridView
-	var camera: Camera3D = scene.get_node("Camera3D") as Camera3D
+	var view: GridView = scene.get_node("GameView/SubViewport/GridView") as GridView
+	var camera: Camera3D = scene.get_node("GameView/SubViewport/Camera3D") as Camera3D
+	var game_view: SubViewportContainer = scene.get_node("GameView") as SubViewportContainer
+	print("game_view size=", game_view.size, " pos=", game_view.position,
+		" filter=", game_view.mouse_filter, " visible=", game_view.visible)
 	gm.current_tier = 1
 	gm.next_tier = 2
 	gm.state = GameManager.State.WAITING_INPUT
@@ -30,6 +36,8 @@ func _run() -> void:
 	var motion := InputEventMouseMotion.new()
 	motion.position = screen
 	root.push_input(motion)
+	await process_frame
+	print("hovered=", root.gui_get_hovered_control())
 	await physics_frame
 	await process_frame
 
@@ -48,5 +56,9 @@ func _run() -> void:
 		await process_frame
 		if gm.state == GameManager.State.WAITING_INPUT and gm.logic.get_tier(target) == 1:
 			break
-	print("tier at ", target, " = ", gm.logic.get_tier(target), " state=", gm.state_name(), " animals=", view.animals.size())
-	quit(0 if gm.logic.get_tier(target) == 1 else 1)
+	print("tier at ", target, " = ", gm.logic.get_tier(target),
+		" state=", gm.state_name(), " animals=", view.animals.size())
+	var passed: bool = gm.logic.get_tier(target) == 1
+	if save_manager != null:
+		save_manager.call("clear_save")
+	quit(0 if passed else 1)

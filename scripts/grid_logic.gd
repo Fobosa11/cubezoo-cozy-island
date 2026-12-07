@@ -1,12 +1,15 @@
 class_name GridLogic
 extends RefCounted
-## Pure 5x5 merge logic. No scene tree, UI or rendering dependencies.
+## Pure NxN merge logic (N = 5..8). No scene tree, UI or rendering dependencies.
 ##
 ## The board is a Dictionary[Vector2i, int], where 0 means empty and 1..10 is
 ## an animal tier. Every public operation is deterministic so the whole game
 ## can be verified with `godot --headless --script res://tests/run_tests.gd`.
 
-const BOARD_SIZE: int = 5
+const DEFAULT_SIZE: int = 5
+const MIN_SIZE: int = 5
+const MAX_SIZE: int = 8
+const BOARD_SIZE: int = DEFAULT_SIZE
 const EMPTY: int = 0
 const MIN_TIER: int = 1
 const MAX_TIER: int = 10
@@ -16,24 +19,35 @@ const FALLBACK_SCORES: Array[int] = [10, 30, 90, 250, 700, 2000, 5000, 12000, 30
 
 var grid: Dictionary = {}
 var score: int = 0
+var size: int = DEFAULT_SIZE
 var tier_table: AnimalTierTable = null
 
 
-func _init(table: AnimalTierTable = null) -> void:
+func _init(table: AnimalTierTable = null, initial_size: int = DEFAULT_SIZE) -> void:
 	tier_table = table
+	init_grid(initial_size)
+
+
+func init_grid(new_size: int) -> bool:
+	## Rebuild the board at N x N. Invalid sizes are rejected without mutating
+	## the current board, which makes level transitions safe.
+	if new_size < MIN_SIZE or new_size > MAX_SIZE:
+		return false
+	size = new_size
 	reset()
+	return true
 
 
 func reset() -> void:
 	grid.clear()
-	for y: int in BOARD_SIZE:
-		for x: int in BOARD_SIZE:
+	for y: int in size:
+		for x: int in size:
 			grid[Vector2i(x, y)] = EMPTY
 	score = 0
 
 
 func is_inside(cell: Vector2i) -> bool:
-	return cell.x >= 0 and cell.y >= 0 and cell.x < BOARD_SIZE and cell.y < BOARD_SIZE
+	return cell.x >= 0 and cell.y >= 0 and cell.x < size and cell.y < size
 
 
 func get_tier(cell: Vector2i) -> int:
@@ -68,8 +82,8 @@ func place_animal(cell: Vector2i, tier: int) -> bool:
 
 func get_empty_cells() -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
-	for y: int in BOARD_SIZE:
-		for x: int in BOARD_SIZE:
+	for y: int in size:
+		for x: int in size:
 			var cell := Vector2i(x, y)
 			if get_tier(cell) == EMPTY:
 				result.append(cell)
@@ -78,8 +92,8 @@ func get_empty_cells() -> Array[Vector2i]:
 
 func get_occupied_cells() -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
-	for y: int in BOARD_SIZE:
-		for x: int in BOARD_SIZE:
+	for y: int in size:
+		for x: int in size:
 			var cell := Vector2i(x, y)
 			if get_tier(cell) != EMPTY:
 				result.append(cell)
@@ -174,7 +188,6 @@ func swap_hold(current_tier: int, held_tier: int) -> Dictionary:
 	}
 
 
-
 func resolve_merges(start_cell: Vector2i, initial_multiplier: float = 1.0) -> Array[Dictionary]:
 	## Resolve the placement at `start_cell`, including chain reactions.
 	##
@@ -243,25 +256,66 @@ func snapshot() -> Dictionary:
 	return {
 		"grid": grid.duplicate(true),
 		"score": score,
+		"size": size,
 	}
 
 
 func restore(snapshot_data: Dictionary) -> bool:
 	if not snapshot_data.has("grid") or not snapshot_data.has("score"):
 		return false
+	var saved_size: int = int(snapshot_data.get("size", size))
+	if saved_size < MIN_SIZE or saved_size > MAX_SIZE:
+		return false
 	var saved_grid: Dictionary = snapshot_data["grid"] as Dictionary
-	for y: int in BOARD_SIZE:
-		for x: int in BOARD_SIZE:
+	for y: int in saved_size:
+		for x: int in saved_size:
 			var cell := Vector2i(x, y)
 			if not saved_grid.has(cell):
 				return false
+	size = saved_size
 	grid = saved_grid.duplicate(true)
 	score = int(snapshot_data["score"])
 	return true
 
 
+func to_cells_array() -> Array:
+	## JSON-friendly N x N matrix. Row-major: [y][x].
+	var rows: Array = []
+	for y: int in size:
+		var row: Array = []
+		for x: int in size:
+			row.append(get_tier(Vector2i(x, y)))
+		rows.append(row)
+	return rows
+
+
+func from_cells_array(cells: Array, new_size: int = -1) -> bool:
+	var target_size: int = new_size if new_size > 0 else cells.size()
+	if target_size < MIN_SIZE or target_size > MAX_SIZE:
+		return false
+	if cells.size() != target_size:
+		return false
+	var parsed: Dictionary = {}
+	for y: int in target_size:
+		var row: Variant = cells[y]
+		if not row is Array:
+			return false
+		var row_array: Array = row as Array
+		if row_array.size() != target_size:
+			return false
+		for x: int in target_size:
+			var tier: int = int(row_array[x])
+			if tier < EMPTY or tier > MAX_TIER:
+				return false
+			parsed[Vector2i(x, y)] = tier
+	size = target_size
+	grid = parsed
+	score = 0
+	return true
+
+
 func count_empty() -> int:
-	return BOARD_SIZE * BOARD_SIZE - total_animals()
+	return size * size - total_animals()
 
 
 func _base_score(tier: int) -> int:

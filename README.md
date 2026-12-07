@@ -1,202 +1,194 @@
-# CubeZoo: Cozy Island
+# CubeZoo: Cozy Island — Stage 6
 
-Уютная merge-3 игра про кубических зверьков на процедурно раскрашенной воксельной
-диораме острова. Godot 4.3+ / GDScript 2.0, портрет 9:16, вся игровая логика
-отделена от 3D-сцены и проверяется headless-тестами.
+Уютная merge-3 игра переехала на **2.5D**: статичные изометрические арты восьми
+локаций, поверх них — настоящая 3D-сетка из кубиков и зверьки Kenney. Восемь
+уровней, сетка растёт с 5×5 до 8×8, прогресс полностью автосохраняется в
+`user://savegame.json` после каждого действия.
 
-[![Скачать Android APK](https://img.shields.io/badge/Android-APK%20v5.0-3d8c74?style=for-the-badge&logo=android)](https://github.com/Fobosa11/cubezoo-cozy-island/releases/latest/download/CubeZoo-CozyIsland-v5-debug.apk)
+[![Скачать Android APK](https://img.shields.io/badge/Android-APK%20v6.0-3d8c74?style=for-the-badge&logo=android)](https://github.com/Fobosa11/cubezoo-cozy-island/releases/latest/download/CubeZoo-CozyIsland-v6-debug.apk)
 [![GitHub](https://img.shields.io/badge/GitHub-Fobosa11%2Fcubezoo--cozy--island-29443c?style=for-the-badge&logo=github)](https://github.com/Fobosa11/cubezoo-cozy-island)
 
-| Игровой режим | Осмотр острова |
+| Уровень 1 · Япония | Все восемь локаций |
 |---|---|
-| ![Игровой режим](screenshot.png) | ![Осмотр острова](screenshot_island.png) |
+| ![Игровой экран](screenshot.png) | ![Восемь уровней](screenshot_levels.png) |
 
 ## Запуск
 
-1. Открыть папку проекта в Godot 4.3+ (проверено на 4.7.2).
-2. Запустить `F6`/`F5` — стартовая сцена `res://scenes/main.tscn`.
-
-CLI:
+1. Открыть проект в Godot 4.3+ (проверено на 4.7.2).
+2. `F5` — `res://scenes/main.tscn`.
+3. В первый запуск игра начинается с уровня 1. Если есть сохранение —
+   состояние восстанавливается автоматически.
 
 ```powershell
-godot --path . --editor --quit      # импорт ассетов
-godot --path .                      # запуск игры
+godot --path . --editor --quit
+godot --path .
 ```
 
-Базовое разрешение — `720x1280`, stretch `canvas_items`, aspect `expand`.
-Для десктопа окно по умолчанию масштабируется до `540x960` (тот же 9:16).
+Базовое разрешение — `720x1280`, stretch `canvas_items`, aspect `expand`;
+на десктопе окно открывается как `540x960` (тот же 9:16). 3D-сетка рендерится
+в прозрачный `SubViewport` между фоновым артом (`CanvasLayer -10`) и HUD
+(`CanvasLayer 10`).
 
 ## Скачать APK
 
-Готовый Android-билд: **[CubeZoo-CozyIsland-v5-debug.apk](https://github.com/Fobosa11/cubezoo-cozy-island/releases/latest/download/CubeZoo-CozyIsland-v5-debug.apk)**
-(`com.fobosa11.cubezoo`, versionCode 5, arm64-v8a, подписан debug-ключом).
+**[CubeZoo-CozyIsland-v6-debug.apk](https://github.com/Fobosa11/cubezoo-cozy-island/releases/latest/download/CubeZoo-CozyIsland-v6-debug.apk)**
 
-Установка: разрешить установку из неизвестных источников и открыть APK.
-Для сборки из исходников нужны Android SDK 34, JDK 17 и export templates 4.7.2:
+`com.fobosa11.cubezoo`, versionCode 6, arm64-v8a, Android 7+, debug-подпись.
+Установка: разрешить неизвестные источники и открыть APK.
+
+Сборка из исходников (Android SDK 34 + JDK 17 + export templates 4.7.2):
 
 ```powershell
-$env:TEMP = "$PWD\build\tmp"   # apksigner создаёт временные файлы здесь
+$env:TEMP = "$PWD\build\tmp"
 $env:TMP  = $env:TEMP
-godot --headless --path . --export-debug "Android" "build/CubeZoo-CozyIsland-v5-debug.apk"
+godot --headless --path . --export-debug "Android" "build/CubeZoo-CozyIsland-v6-debug.apk"
 ```
 
 ## Управление
 
 - **Клик / тап** по пустой клетке — поставить текущего зверька.
-- **Удержание / наведение** показывает полупрозрачного призрака и тёплую
-  подсветку будущей группы слияния.
-- **ОТМЕНИТЬ ХОД** — откатить последний ход. Один раз на ход.
-- **ЗАПАС** — отложить текущего зверька (пустой слот) или поменять его с
-  лежащим в запасе. Один раз за ход, до следующей постановки.
-- **ОСТРОВ** — плавно отъехать на `size = 16`, осмотреть диораму свайпом и
-  зумом; повторное нажатие возвращает игровой ракурс.
-- Мягкий перезапуск происходит автоматически, Game Over нет.
+- **Наведение / удержание** — полупрозрачный призрак и тёплая подсветка группы
+  будущего слияния. На мобильном призрак показывается при касании, постановка
+  происходит при отпускании.
+- **ОТМЕНИТЬ ХОД** — откат последнего хода, включая `hold`-состояние; доступен
+  один раз до следующей постановки и восстанавливается после перезапуска.
+- **ЗАПАС** — отложить текущего зверька или обменять его с лежащим в запасе.
+  Один раз за ход, блокируется до следующей постановки.
+- **СЛЕДУЮЩИЙ УРОВЕНЬ** — появляется, когда шкала уровня заполнена; переход
+  запускается вручную, чтобы не прерывать комбо.
+- **СБРОС** — маленькая кнопка в верхней панели, с подтверждением; удаляет
+  сохранение и начинает с уровня 1.
+- **F2** — отладочная калибровка сетки: `←/→/↑/↓` смещение, `Q/E` масштаб,
+  `PgUp/PgDn` зум, `F4` печать значений в консоль.
 
-## Правила
+## Уровни
 
-- Поле 5×5, индексы `(0,0)…(4,4)`.
-- После размещения запускается BFS по 4 ортогональным соседям того же уровня.
-- Группа из 3+ зверьков исчезает.
-- Очки: `base_score * group_size * combo_multiplier`.
-  Первый каскад — `×1.0`, каждый следующий — `+0.5` (`×1.5`, `×2.0`, …).
-- На месте слияния появляется зверь уровня `T+1`. Старшие уровни спавнятся
-  только слиянием.
-- Слияние Льва (Tier 10) очищает клетку и даёт бонус **+50 000**.
-- Если после всех каскадов свободных клеток нет:
-  1. ввод блокируется (`RESETTING`);
-  2. все зверьки улетают вверх;
-  3. начисляется бонус за каждого — его `base_score`;
-  4. поле очищается, выдаётся новая стартовая пара.
-- Стартовый пул: Пчела 60 %, Цыплёнок 30 %, Кролик 10 %.
+| # | Локация | Фон | Сетка | Порог | Веса спавна T1..T6 |
+|---:|---|---|---:|---:|---|
+| 1 | Япония · Лето | `jp_01_summer.png` | 5×5 | 2 500 | 70 / 25 / 5 / 0 / 0 / 0 |
+| 2 | Япония · Сакура | `jp_02_sakura.png` | 5×5 | 7 500 | 45 / 40 / 15 / 0 / 0 / 0 |
+| 3 | Япония · Осень | `jp_03_autumn.png` | 6×6 | 20 000 | 25 / 45 / 25 / 5 / 0 / 0 |
+| 4 | Япония · Зима | `jp_04_winter.png` | 6×6 | 50 000 | 15 / 35 / 35 / 15 / 0 / 0 |
+| 5 | Средневековье · Лето | `md_01_summer.png` | 7×7 | 120 000 | 0 / 40 / 40 / 15 / 5 / 0 |
+| 6 | Средневековье · Сакура | `md_02_sakura.png` | 7×7 | 300 000 | 0 / 25 / 45 / 20 / 10 / 0 |
+| 7 | Средневековье · Осень | `md_03_autumn.png` | 8×8 | 750 000 | 0 / 15 / 40 / 30 / 15 / 0 |
+| 8 | Средневековье · Зима | `md_04_winter.png` | 8×8 | ∞ | 0 / 0 / 35 / 40 / 20 / 5 |
 
-### Прогрессия
+- Счёт уровня (`level_score`) сбрасывается при переходе, общий «УЮТ» остаётся.
+- При переходе оставшиеся зверьки улетают с бонусом (их `base_score`), фон
+  плавно меняется, сетка перестраивается под новый размер.
+- Если фон отсутствует, `BackgroundLayer` рисует сезонный градиент — игра не
+  падает.
+- Цвет кубиков поля меняется по сезону: лето — зелёный, сакура — тёплый,
+  осень — золотой, зима — снежный.
 
-| Tier | Зверёк | Очки | Spawn |
-|---:|---|---:|---:|
-| 1 | Bee / Пчела | 10 | 60 % |
-| 2 | Chick / Цыплёнок | 30 | 30 % |
-| 3 | Rabbit / Кролик | 90 | 10 % |
-| 4 | Clownfish / Рыбка | 250 | — |
-| 5 | Penguin / Пингвин | 700 | — |
-| 6 | Fox / Лиса | 2 000 | — |
-| 7 | Pig / Свинка | 5 000 | — |
-| 8 | Panda / Панда | 12 000 | — |
-| 9 | Tiger / Тигр | 30 000 | — |
-| 10 | Lion / Лев | 100 000 | — |
+## Сохранение
 
-Таблица хранится в `res://data/animal_tiers.tres` (типизированные
-`AnimalTier`-ресурсы). Пересобрать:
+Автолоад `SaveManager` (`scripts/save_manager.gd`) пишет JSON после:
+завершённого хода, `Undo`, `Hold`, смены уровня, мягкого перезапуска и сброса.
 
-```powershell
-godot --headless --path . --script res://tools/build_tiers.gd
+`user://savegame.json`:
+
+```json
+{
+  "version": 1,
+  "current_level": 1,
+  "level_score": 0,
+  "total_score": 0,
+  "grid_size": 5,
+  "grid_cells": [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]],
+  "current_tier": 1,
+  "next_tier": 2,
+  "hold_tier": 0,
+  "can_hold": true,
+  "undo_snapshot": {}
+}
 ```
+
+`undo_snapshot` содержит `grid_size`, полную матрицу, оба счёта, очередь и
+`hold`, поэтому Undo работает даже после перезапуска приложения. Восстановление
+сетки происходит без анимации падения.
 
 ## Тесты
 
 ```powershell
 godot --headless --path . --script res://tests/run_tests.gd
 godot --headless --path . --script res://tests/integration_test.gd
-godot --path . --script res://tests/click_test.gd    # окно, synthetic raycast
+godot --path . --script res://tests/click_test.gd    # окно, raycast через SubViewport
 ```
 
 Текущий результат:
 
 ```text
-Logic:       80 checks, 0 failures
-Integration: 52 checks, 0 failures
+Logic + Save: 158 checks, 0 failures  (80 merge + 78 stage 6)
+Integration:   68 checks, 0 failures
 Click raycast: PASS
 Parse/import:  0 errors
 ```
 
-Покрыто: одиночные/L-слияния, каскады 2 и 3 шагов, Tier 10, snapshot/restore,
-`preview_merge` без мутации, `swap_hold`, hold/undo в сцене, ghost/highlight,
-камера «Остров», заполнение поля и мягкий перезапуск.
-
-## Что добавлено на этапе 5
-
-- **Диорама:** `island_diorama.glb` из предоставленного Meshy USDZ. Конвертер
-  `tools/convert_island_usdz.py` извлекает меш, нормализует размер и запекает
-  пастельные vertex colors (трава, вода, дерево, крыши). При нехватке модели
-  `DioramaController` строит процедурный холм с мельницей и деревьями.
-- **Атмосфера:** океан, кольцо пены, мягкая тень под островом, 4 воксельных
-  облака на орбите с медленным дрейфом и покачиванием.
-- **Освещение:** SSAO (`radius 0.8`, `intensity 1.5`), солнечный свет `0.85`,
-  травяные тайлы `#86D68E`, мягкие тени.
-- **Камера:** игровой ракурс `size 11.6`, режим осмотра `size 16`, tween `0.5 c`,
-  горизонтальная орбита, зум колесом/пинчем.
-- **Ghost preview:** при наведении/удержании появляется полупрозрачный зверёк;
-  `GridLogic.preview_merge()` (BFS без изменения сетки) подсвечивает всю группу
-  тёплым кольцом/glow, а зверьки пульсируют.
-- **Корзинка:** пустой слот забирает текущего и тянет следующего из очереди;
-  заполненный — меняет зверьков. Блокируется до следующей постановки.
-- **Живость:** каждые 2.5–4.0 с случайный зверёк прыгает или поворачивает голову
-  на ±15°; squash & stretch и fly-away сохранены.
+Покрыто: сетки 5/6/8×8, веса спавна по уровням, JSON-roundtrip, save/load в
+новой сцене, Undo после перезапуска, сброс прогресса, переход 6×6, autosave,
+ghost/merge preview, hold, Tier 10, soft reset, каскады.
 
 ## Архитектура
 
 ```text
 res://
 ├── assets/
-│   ├── models/
-│   │   ├── animal-*.glb          # Kenney Cube Pets
-│   │   ├── island_diorama.glb    # конвертированный остров
-│   │   └── Textures/colormap.png
-│   └── audio/                    # pop.wav, merge.wav, whoosh.wav
-├── data/animal_tiers.tres
+│   ├── backgrounds/             # 8 PNG-локаций
+│   ├── effects/                 # 11 sprite-strips (12 кадров)
+│   ├── models/                  # Kenney Cube Pets (GLB)
+│   └── audio/
+├── data/
+│   ├── animal_tiers.tres
+│   └── levels_config.gd         # 8 уровней, пороги, веса, калибровка
 ├── scenes/
-│   ├── main.tscn
-│   ├── tile.tscn                 # трава, glow/ring, Area3D
+│   ├── main.tscn                # BackgroundLayer + SubViewport + UI
+│   ├── tile.tscn                # куб, glow/ring, Area3D
 │   └── animal.tscn
 ├── scripts/
-│   ├── grid_logic.gd             # BFS, preview_merge, swap_hold, snapshot
-│   ├── grid_view.gd              # тайлы, ghost, merge highlight, idle
-│   ├── animal_unit.gd            # drop/squash/merge/fly/idle/ghost
-│   ├── game_manager.gd           # ход, очередь, hold, undo, soft reset
-│   ├── diorama_controller.gd     # модель, материалы, океан, облака, свет
-│   ├── camera_controller.gd      # игровой/обзорный ракурс, орбита, зум
-│   ├── ui_controller.gd          # HUD, превью, hold, остров, комбо
-│   └── ...
+│   ├── grid_logic.gd            # NxN, BFS, preview_merge, snapshot
+│   ├── grid_view.gd             # динамическая сетка, ghost, idle
+│   ├── game_manager.gd          # ходы, уровни, hold, undo, autosave
+│   ├── level_config.gd
+│   ├── save_manager.gd          # autoload
+│   ├── background_layer.gd      # кроссфейд фонов
+│   ├── camera_controller.gd     # фиксированная изометрия, калибровка
+│   ├── ui_controller.gd         # HUD, шкала, эффекты, reset
+│   └── animal_unit.gd / tile.gd / animal_tier*.gd / main.gd
 ├── tests/
 │   ├── run_tests.gd
 │   ├── test_merge.gd
+│   ├── test_stage6.gd
 │   ├── integration_test.gd
 │   └── click_test.gd
 ├── tools/
 │   ├── build_tiers.gd
 │   ├── capture.gd
-│   └── convert_island_usdz.py
+│   └── capture_levels.gd
 └── export_presets.cfg
 ```
 
-`GridLogic` — `RefCounted` без Node/UI/рендера. `GridView` только отображает
-состояние, `GameManager` управляет ходом, `UIController` — пассивный наблюдатель
-сигналов.
+`GridLogic` остаётся чистым `RefCounted`. `BackgroundLayer` — 2D-арт.
+`GridView` живёт в прозрачном `SubViewport`, поэтому 3D-зверьки и кубики
+корректно оказываются между артом и HUD. Ввод по тайлам идёт через
+`Area3D` (`physics_object_picking` в SubViewport).
 
-### Технические детали
+### Особенности
 
-- **Fallback животного:** нет `.glb` → цветной `BoxMesh 0.7³` по Tier.
-- **Нормализация Kenney:** общий AABB, масштаб под тайл, центрирование по X/Z и
-  посадка низом на поверхность травы.
-- **Падение:** `y=3.0 → 0.5` за `0.15 с` (`TRANS_QUAD/EASE_IN`), squash
-  `(1.3, 0.6, 1.3)` `0.08 с`, возврат `ELASTIC` `0.2 с`.
-- **Combo SFX:** `pitch_scale = 1.0 + 0.08 * cascade_index`.
-- **Undo snapshot:** `previous_grid_state`, `previous_score`,
-  `previous_current_tier`, `previous_next_tier`, а также состояние запаса.
-- **Android:** preset `Android`, arm64-v8a, immersive mode, package
-  `com.fobosa11.cubezoo`, версия 5.0. Шаблон non-gradle.
+- **Фиксированная камера:** ортографическая, X `-35.264°`, Y `45°`.
+- **Калибровка:** `grid_offset`, `grid_scale`, `camera_size` в `LevelConfig`.
+- **Тени:** кубики — реальные 3D-поверхности, поэтому зверьки отбрасывают тени
+  прямо на них; дополнительно включены мягкие directional shadows.
+- **Fallback фона:** сезонный `GradientTexture2D`.
+- **Эффекты:** `05-fire`/`02-plasma` на комбо, `04-light`/`08-ice`/`01-soap` на
+  смене уровня и мягком сбросе — из предоставленных 12-кадровых sprite-strips.
+- **Android:** non-gradle APK, arm64-v8a, immersive mode. Для `apksigner` в
+  окружении нужно задать writable `TEMP/TMP`, иначе Java не создаст temp-файл.
 
-## Ассеты и лицензии
+## Ассеты
 
 - Животные: [Kenney Cube Pets 1.0](https://kenney.nl/assets/cube-pets), CC0.
   Лицензия: `assets/models/KENNEY_LICENSE.txt`.
-- Остров: конвертация пользовательского
-  `Meshy_AI_Whimsical_Island_Haven_20261206_generate.usdz`; исходная USDZ-сцена
-  содержит один неокрашенный меш, поэтому цвета запечены конвертером.
-- `pop.wav`, `merge.wav`, `whoosh.wav` синтезированы локально.
-
-## Скриншоты
-
-```powershell
-godot --path . --script res://tools/capture.gd
-godot --path . --script res://tools/capture.gd -- explore
-```
+- 8 фонов и 11 эффектов предоставлены пользователем для этапа 6.
+- SFX `pop.wav`, `merge.wav`, `whoosh.wav` синтезированы локально.

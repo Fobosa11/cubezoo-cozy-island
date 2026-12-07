@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d2e4pjs0ht3sg"
-path="res://.godot/imported/screenshot_island.png-640d658d33ac5842195d62b40dc92343.ctex"
+uid="uid://b7abys53tj3l7"
+path="res://.godot/imported/md_02_sakura.png-8e21887d942b0fc61dfe67b234bf5476.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://screenshot_island.png"
-dest_files=["res://.godot/imported/screenshot_island.png-640d658d33ac5842195d62b40dc92343.ctex"]
+source_file="res://assets/backgrounds/md_02_sakura.png"
+dest_files=["res://.godot/imported/md_02_sakura.png-8e21887d942b0fc61dfe67b234bf5476.ctex"]
 
 [params]
 

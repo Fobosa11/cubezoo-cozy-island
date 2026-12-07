@@ -1,52 +1,71 @@
 [gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
-[ext_resource type="Script" path="res://scripts/grid_view.gd" id="2_grid"]
-[ext_resource type="Script" path="res://scripts/game_manager.gd" id="3_game"]
-[ext_resource type="Script" path="res://scripts/ui_controller.gd" id="4_ui"]
-[ext_resource type="Script" path="res://scripts/camera_controller.gd" id="5_camera"]
-[ext_resource type="Script" path="res://scripts/diorama_controller.gd" id="6_diorama"]
+[ext_resource type="Script" path="res://scripts/background_layer.gd" id="2_bg"]
+[ext_resource type="Script" path="res://scripts/camera_controller.gd" id="3_camera"]
+[ext_resource type="Script" path="res://scripts/grid_view.gd" id="4_grid"]
+[ext_resource type="Script" path="res://scripts/game_manager.gd" id="5_game"]
+[ext_resource type="Script" path="res://scripts/ui_controller.gd" id="6_ui"]
 
-[node name="Main" type="Node3D"]
+[node name="Main" type="Node"]
 script = ExtResource("1_main")
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+[node name="BackgroundLayer" type="CanvasLayer" parent="."]
+script = ExtResource("2_bg")
 
-[node name="Sun" type="DirectionalLight3D" parent="."]
+[node name="GameView" type="SubViewportContainer" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+texture_filter = 1
+mouse_filter = 0
+stretch = true
+
+[node name="SubViewport" type="SubViewport" parent="GameView"]
+transparent_bg = true
+own_world_3d = true
+handle_input_locally = true
+physics_object_picking = true
+size = Vector2i(720, 1280)
+render_target_update_mode = 4
+msaa_3d = 2
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="GameView/SubViewport"]
+
+[node name="Sun" type="DirectionalLight3D" parent="GameView/SubViewport"]
 rotation_degrees = Vector3(-55, -32, 0)
 light_color = Color(1, 0.94902, 0.831373, 1)
-light_energy = 0.85
+light_energy = 1.05
 shadow_enabled = true
 shadow_bias = 0.04
 shadow_normal_bias = 1.1
-shadow_blur = 1.25
+shadow_blur = 1.6
 light_angular_distance = 1.2
 
-[node name="FillLight" type="DirectionalLight3D" parent="."]
+[node name="FillLight" type="DirectionalLight3D" parent="GameView/SubViewport"]
 rotation_degrees = Vector3(-18, 142, 0)
 light_color = Color(1, 0.87451, 0.768627, 1)
-light_energy = 0.18
+light_energy = 0.45
 
-[node name="Camera3D" type="Camera3D" parent="."]
-script = ExtResource("5_camera")
+[node name="Camera3D" type="Camera3D" parent="GameView/SubViewport"]
+script = ExtResource("3_camera")
 projection = 1
 current = true
-size = 11.6
+size = 9.8
 near = 0.1
 far = 100.0
 
-[node name="Diorama" type="Node3D" parent="."]
-script = ExtResource("6_diorama")
+[node name="GridView" type="Node3D" parent="GameView/SubViewport"]
+script = ExtResource("4_grid")
 
-[node name="GridView" type="Node3D" parent="."]
-script = ExtResource("2_grid")
+[node name="Tiles" type="Node3D" parent="GameView/SubViewport/GridView"]
 
-[node name="Tiles" type="Node3D" parent="GridView"]
-
-[node name="Animals" type="Node3D" parent="GridView"]
+[node name="Animals" type="Node3D" parent="GameView/SubViewport/GridView"]
 
 [node name="GameManager" type="Node" parent="."]
-script = ExtResource("3_game")
+script = ExtResource("5_game")
 
 [node name="UI" type="CanvasLayer" parent="."]
-script = ExtResource("4_ui")
+script = ExtResource("6_ui")
